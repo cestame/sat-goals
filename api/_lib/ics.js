@@ -6,7 +6,7 @@ function tzOffset(ts, tz) {
   const p = Object.fromEntries(f.formatToParts(new Date(ts)).filter((x) => x.type !== "literal").map((x) => [x.type, Number(x.value)]));
   return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - ts;
 }
-function wallToUtc(y, mo, d, h, mi, s, tz) {
+export function wallToUtc(y, mo, d, h, mi, s, tz) {
   const guess = Date.UTC(y, mo - 1, d, h, mi, s);
   if (!tz) return guess;
   let t;

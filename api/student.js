@@ -1,9 +1,10 @@
 // Everything a logged-in student can do. Their id comes only from the signed cookie.
 import { handler, readBody, ok, fail, requireStudent, loadStudent, loadAll, updateJSON, P, cleanProfile, cleanQuestion, cleanScore,
-  calendarEvents, mergeSessions, studentSafeSession, str, upgradeStudent, publicFile } from "./_lib/core.js";
+  calendarEvents, mergeSessions, applyImports, studentSafeSession, str, upgradeStudent, publicFile } from "./_lib/core.js";
 
 async function view(id) {
-  const [all, cal] = await Promise.all([loadAll(true), calendarEvents(false)]);
+  let [all, cal] = await Promise.all([loadAll(true), calendarEvents(false)]);
+  if (await applyImports(all, cal.events)) all = await loadAll(true);
   const p = all.find((x) => x.id === id); if (!p) return null;
   const s = p.student, t = p.tutor;
   const sessions = mergeSessions(p, cal.events, all).filter((x) => !x.cancelled).map((x) => studentSafeSession(x, s.hw));

@@ -1,7 +1,7 @@
 // Shared server helpers: responses, sessions, private storage, roster, names.
 import crypto from "node:crypto";
 import { get, head, put, list, del, BlobPreconditionFailedError } from "@vercel/blob";
-import { parseICS } from "./ics.js";
+import { parseICS, wallToUtc } from "./ics.js";
 
 /* ---------- responses ---------- */
 export function send(res, status, body) {
@@ -123,6 +123,7 @@ export const P = {
   student: (id) => `students/${id}/student.json`,
   tutor: (id) => `students/${id}/tutor.json`,
   prep: "meta/prep.json",
+  imports: "meta/imports.json",
   seeded: "meta/seeded.json",
 };
 export const norm = (s) => String(s || "").toLowerCase().replace(/[.,]/g, " ").replace(/\s+/g, " ").trim();
@@ -231,7 +232,9 @@ export async function calendarEvents(force) {
     const r = await fetch(url, { headers: { "User-Agent": "sat-tutoring-site" } });
     if (!r.ok) throw new Error(`Google Calendar answered ${r.status}`);
     const all = parseICS(await r.text(), Date.now() - 400 * 86400e3, Date.now() + 120 * 86400e3);
-    const events = all.map((e) => { const m = e.summary.match(/^\s*SAT\s*[-–—:]\s*(.+?)\s*$/i); return m ? { id: e.id, name: m[1], start: e.start, end: e.end } : null; }).filter(Boolean);
+    // "SAT - Name" events always count; an event titled with just a name counts only if it matches a student.
+    const events = all.map((e) => { const m = e.summary.match(/^\s*SAT\s*[-–—:]\s*(.+?)\s*$/i); const t = e.summary.trim();
+      return m ? { id: e.id, name: m[1], start: e.start, end: e.end, prefixed: true } : t ? { id: e.id, name: t, start: e.start, end: e.end, prefixed: false } : null; }).filter(Boolean);
     calCache = { at: Date.now(), events, error: null };
     return { configured: true, events, at: calCache.at };
   } catch (e) {
@@ -268,6 +271,43 @@ export function mergeSessions(person, events, people) {
   }
   return out;
 }
+/* ---------- one-time session imports (private SESSION_IMPORTS setting, never in the repo) ---------- */
+const TZ = () => process.env.TUTOR_TZ || "America/Los_Angeles";
+const localDate = (ts) => new Intl.DateTimeFormat("en-CA", { timeZone: TZ(), year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(ts));
+const isBlank = (v) => v == null || v === "" || (typeof v === "string" && !v.trim());
+/** Applies each import once: fills empty fields on the student's session that day, or adds the session if it isn't on the calendar. */
+export async function applyImports(all, events) {
+  let list; try { list = JSON.parse(process.env.SESSION_IMPORTS || "[]"); } catch { return false; }
+  if (!Array.isArray(list) || !list.length) return false;
+  const { data } = await readJSON(P.imports, { keys: [] });
+  const done = new Set((data && data.keys) || []);
+  const todo = list.filter((x) => x && x.key && !done.has(x.key));
+  if (!todo.length) return false;
+  const applied = [];
+  for (const it of todo) {
+    const pid = eventOwner(String(it.student || ""), all); if (!pid) continue;
+    const person = all.find((p) => p.id === pid);
+    const day = mergeSessions(person, events, all).find((x) => !x.cancelled && localDate(x.start) === it.date);
+    const patch = cleanSessionPatch(it.patch || {});
+    await updateJSON(P.tutor(pid), blankTutor(""), (t0) => {
+      const t = upgradeTutor(t0);
+      const fill = (cur) => { const out = { ...cur }; for (const [k, v] of Object.entries(patch)) if (isBlank(out[k]) || (k === "kind" && !out.kindChosen) || k === "kindChosen") out[k] = v; return out; };
+      if (day) {
+        const i = t.sessions.findIndex((x) => x.id === day.id);
+        if (i < 0) t.sessions.push(fill({ id: day.id, start: day.start, end: day.end })); else t.sessions[i] = fill(t.sessions[i]);
+      } else if (!t.sessions.some((x) => x.importKey === it.key)) {
+        const [y, mo, d] = String(it.date).split("-").map(Number), [hh, mm] = String(it.time || "15:00").split(":").map(Number);
+        const start = wallToUtc(y, mo, d, hh, mm, 0, TZ());
+        t.sessions.push({ id: "m" + newId(), start, end: start + (Number(it.mins) || 60) * 60e3, manual: true, importKey: it.key, ...patch });
+      }
+      return t;
+    });
+    applied.push(it.key);
+  }
+  if (applied.length) await updateJSON(P.imports, { keys: [] }, (d) => ({ keys: [...new Set([...((d && d.keys) || []), ...applied])] }));
+  return applied.length > 0;
+}
+
 export function studentSafeSession(s, hw) {
   const { privateNote, prepared, agenda, ...rest } = s;   // the session plan is the tutor's own
   return { ...rest, hwDone: !!(hw && hw[s.id]) };
