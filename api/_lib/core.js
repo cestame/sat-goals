@@ -1,6 +1,6 @@
 // Shared server helpers: responses, sessions, private storage, roster, names.
 import crypto from "node:crypto";
-import { get, head, put, list, del, BlobPreconditionFailedError } from "@vercel/blob";
+import { get, head, put, list, del, BlobPreconditionFailedError, BlobNotFoundError } from "@vercel/blob";
 import { parseICS, wallToUtc } from "./ics.js";
 
 /* ---------- responses ---------- */
@@ -81,7 +81,7 @@ async function streamToString(stream) {
   for (;;) { const { done, value } = await reader.read(); if (done) break; parts.push(Buffer.from(value)); }
   return Buffer.concat(parts).toString("utf8");
 }
-const notFound = (e) => e?.name === "BlobNotFoundError" || /not.?found/i.test(e?.message || "");
+const notFound = (e) => e instanceof BlobNotFoundError || e?.name === "BlobNotFoundError" || /not.?found|does not exist/i.test(e?.message || "");
 export async function readJSON(path, fallback = null) {
   // The version stamp comes from the storage API (head), not the download, so it matches what a conditional save checks.
   let meta;
