@@ -71,7 +71,7 @@
     const weekAgo = ymd(new Date(now - 7 * 86400e3));
     const qWeek = all().reduce((t, st) => t + st.allQuestions.filter((q) => q.date >= weekAgo).length, 0);
     const unprepped = week.filter(({ s }) => !s.prepared).length;
-    const needHw = rows.filter(({ s }) => (s.end || s.start) < now && needsHomework(s)).sort((a, b) => b.s.start - a.s.start);
+    const needHw = rows.filter(({ st, s }) => (s.end || s.start) < now && needsHomework(s, st.files || [])).sort((a, b) => b.s.start - a.s.start);
     const stat = (v, l, alert) => h("div", { class: "stat" + (alert ? " alert" : "") }, h("div", { class: "v", text: v }), h("div", { class: "l", text: l }));
     const days = h("div", {});
     let day = "", list = null;
@@ -302,7 +302,7 @@
     const hwDone = st.hw && st.hw[s.id];
     const topics = homeworkTopics(s, st.allQuestions);
     const addTopic = (x) => { const line = `- ${x.skill} (${CATEGORIES[x.cat]?.name || ""}): `; hw.value = (hw.value.trim() ? hw.value.replace(/\s*$/, "\n") : "") + line; svHw.mark(); hw.focus(); hw.setSelectionRange(hw.value.length, hw.value.length); };
-    const hwReminder = needsHomework(s) ? h("div", { class: "callout", role: "note", style: "display:grid;gap:8px" },
+    const hwReminder = needsHomework(s, st.files || []) ? h("div", { class: "callout", role: "note", style: "display:grid;gap:8px" },
       h("div", {}, h("strong", { text: "Your notes are in. Assign homework for this session." }), h("span", { class: "xs muted", text: "  Only you see this." })),
       topics.length ? h("div", { class: "row", style: "gap:6px" }, h("span", { class: "small", text: "Suggested topics:" }),
         topics.map((x) => h("button", { type: "button", class: "btn sm", title: x.why, text: "+ " + x.skill, onclick: () => addTopic(x) })))

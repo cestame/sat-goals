@@ -13,7 +13,8 @@
   function sessionItem(s, opts = {}) {
     const rel = relDay(s.start);
     const right = [];
-    if (s.homework) right.push(s.hwDone ? h("span", { class: "badge good", text: "Homework done" }) : dueBadge(s.homeworkDue, false));
+    const hasHw = (s.homework && s.homework.trim()) || (me.files || []).some((f) => f.scope === "session" && f.sessionId === s.id);
+    if (hasHw) right.push(s.hwDone ? h("span", { class: "badge good", text: "Homework done" }) : dueBadge(s.homeworkDue, false));
     if (opts.showKind !== false && s.kind) right.push(h("span", { class: "badge", text: KIND[s.kind] || "Session" }));
     return h("a", { class: "item", href: "#session/" + encodeURIComponent(s.id) },
       datebox(s.start),
@@ -99,7 +100,7 @@
     const sFiles = (me.files || []).filter((f) => f.scope === "session" && f.sessionId === s.id);
     const hw = s.homework || sFiles.length ? h("div", { class: "card" }, h("div", { class: "card-h" }, h("h3", { text: "Homework" }),
       h("label", { class: "prep" + (s.hwDone ? " on" : ""), style: "position:relative" }, h("input", { type: "checkbox", checked: s.hwDone, onchange: async (e) => { try { await act({ op: "homework", sessionId: s.id, done: e.target.checked }); render(); toast(e.target.checked ? "Nice work!" : "Marked not done"); } catch (x) { toast(x.message); } } }), h("span", { class: "o" }), s.hwDone ? "Done" : "Mark done")),
-      h("div", { class: "card-b" }, s.homework ? markdown(s.homework) : null, s.homework ? h("div", {}, dueBadge(s.homeworkDue, s.hwDone)) : null, fileList(sFiles, { studentId: me.id })))  : null;
+      h("div", { class: "card-b" }, s.homework ? markdown(s.homework) : null, h("div", {}, dueBadge(s.homeworkDue, s.hwDone)), fileList(sFiles, { studentId: me.id })))  : null;
     view().replaceChildren(
       h("nav", { class: "crumbs", "aria-label": "Breadcrumb" }, h("a", { href: "#sessions", text: "Sessions" }), h("span", { text: "/" }), h("span", { text: fmtShort(s.start) })),
       h("div", { class: "page-head" }, h("div", { class: "grow" },

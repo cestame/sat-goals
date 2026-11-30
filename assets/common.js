@@ -361,7 +361,8 @@ window.SAT = (() => {
     for (const v of skillStats(questions || [])) if (v.skill && v.pct < 70) add(v.cat, v.skill, `${v.right}/${v.n} right`);
     return out.slice(0, 5);
   }
-  const needsHomework = (s) => !!(s.notes && s.notes.trim()) && !(s.homework && s.homework.trim()) && !s.cancelled;
+  const needsHomework = (s, files = []) => !!(s.notes && s.notes.trim()) && !(s.homework && s.homework.trim()) && !s.cancelled
+    && !files.some((f) => f.scope === "session" && f.sessionId === s.id);
 
   /* ---------- homework ---------- */
   function dueBadge(due, done) {
@@ -374,18 +375,20 @@ window.SAT = (() => {
     return h("span", { class: "badge", text: "Due " + new Date(due + "T00:00:00").toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }) });
   }
   /** Homework from sessions: open items first (soonest due), then the most recent finished ones. */
-  function homeworkItems(sessions, isDone) {
-    const items = sessions.filter((s) => s.homework && !s.cancelled).map((s) => ({ s, done: !!isDone(s), due: s.homeworkDue || "" }));
+  function homeworkItems(sessions, isDone, files = []) {
+    // A session counts as homework if it has homework text or homework files attached.
+    const hasFiles = (s) => files.some((f) => f.scope === "session" && f.sessionId === s.id);
+    const items = sessions.filter((s) => !s.cancelled && ((s.homework && s.homework.trim()) || hasFiles(s))).map((s) => ({ s, done: !!isDone(s), due: s.homeworkDue || "" }));
     const open = items.filter((x) => !x.done).sort((a, b) => (a.due || "9999") < (b.due || "9999") ? -1 : (a.due || "9999") > (b.due || "9999") ? 1 : b.s.start - a.s.start);
     const done = items.filter((x) => x.done).sort((a, b) => b.s.start - a.s.start);
     return { open, done };
   }
   function homeworkCard(sessions, { isDone, onToggle, href, title = "Homework", emptyText = "No homework right now.", doneLimit = 3, files = [], studentId }) {
-    const { open, done } = homeworkItems(sessions, isDone);
+    const { open, done } = homeworkItems(sessions, isDone, files);
     const row = ({ s, done: isD, due }) => h("div", { class: "goal" + (isD ? " done" : ""), style: "align-items:flex-start" },
-      onToggle ? h("input", { type: "checkbox", checked: isD, "aria-label": `Homework done: ${s.homework.slice(0, 60)}`, onchange: (e) => onToggle(s, e.target.checked) }) : null,
+      onToggle ? h("input", { type: "checkbox", checked: isD, "aria-label": `Homework done: ${(s.homework || "homework from " + fmtShort(s.start)).slice(0, 60)}`, onchange: (e) => onToggle(s, e.target.checked) }) : null,
       h("div", { class: "t", style: "display:grid;gap:4px" },
-        h("div", { style: "white-space:pre-wrap", text: s.homework }),
+        s.homework && s.homework.trim() ? h("div", { style: "white-space:pre-wrap", text: s.homework }) : h("div", { style: "font-weight:600", text: `Homework from ${fmtShort(s.start)}` }),
         h("div", { class: "row", style: "gap:8px" }, dueBadge(due, isD), h("a", { class: "xs", href: href(s), text: "From " + fmtShort(s.start) })),
         fileList(files.filter((f) => f.scope === "session" && f.sessionId === s.id), { studentId })));
     const overdue = open.filter((x) => x.due && daysUntil(x.due) < 0).length;
