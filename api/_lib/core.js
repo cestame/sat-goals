@@ -125,6 +125,7 @@ export const P = {
   prep: "meta/prep.json",
   imports: "meta/imports.json",
   seeded: "meta/seeded.json",
+  ignored: "meta/ignored.json",
 };
 export const norm = (s) => String(s || "").toLowerCase().replace(/[.,]/g, " ").replace(/\s+/g, " ").trim();
 export const newId = () => crypto.randomBytes(6).toString("base64url").replace(/[-_]/g, "x").toLowerCase();
@@ -143,7 +144,13 @@ const ROSTER_VERSIONS = [
   { v: 1, add: [["Una K."], ["Riley Z."], ["Mason D."], ["Benjamin D.", "Benjamin D"], ["Adriana M."], ["Bailee K."]] },
   { v: 2, add: [["Phuong"]] },
   { v: 3, rename: [["Una K.", "Euna K."], ["Phuong", "Phuong N."]], add: [["Joshua S."], ["Clayton"]] },
+  { v: 4, remove: ["Bailee K."], add: [["Asher M."]] },
 ];
+/** Calendar names of former students: never listed as unmatched. */
+export async function ignoredNames() {
+  const { data } = await readJSON(P.ignored, { names: [] });
+  return (data?.names || []).map(norm);
+}
 export async function ensureSeed() {
   const { data, etag } = await readJSON(P.seeded, null);
   const have = data?.v ?? (data ? 1 : 0);
@@ -158,6 +165,11 @@ export async function ensureSeed() {
       await updateJSON(P.student(p.id), null, (s) => (s ? { ...s, name: to } : undefined));
       await updateJSON(P.tutor(p.id), blankTutor(""), (t) => ({ ...t, calNames: [...new Set([to, from, ...(t.calNames || [])])] }));
       names.push(norm(to));
+    }
+    for (const name of r.remove || []) {
+      const gone = existing.filter((x) => [x.student.name, ...(x.tutor.calNames || [])].some((n) => norm(n) === norm(name)));
+      for (const p of gone) await removePrefix(`students/${p.id}/`);
+      await updateJSON(P.ignored, { names: [] }, (d) => ({ names: [...new Set([...(d?.names || []), name])] }));
     }
     for (const [name, ...alts] of r.add || []) {
       if (names.includes(norm(name))) continue;

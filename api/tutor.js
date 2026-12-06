@@ -1,7 +1,7 @@
 // Tutor-only: every student, every session. Requires the tutor's signed cookie.
 import { handler, readBody, ok, fail, requireTutor, ensureSeed, loadAll, loadStudent, readJSON, writeJSON, updateJSON, removePrefix,
   P, blankStudent, blankTutor, newId, str, norm, cleanProfile, cleanQuestion, cleanScore, cleanSessionPatch, cleanPlan,
-  calendarEvents, mergeSessions, eventOwner, applyImports, upgradeStudent, upgradeTutor, cleanFileRecord, publicFile, head, del } from "./_lib/core.js";
+  calendarEvents, mergeSessions, eventOwner, applyImports, ignoredNames, upgradeStudent, upgradeTutor, cleanFileRecord, publicFile, head, del } from "./_lib/core.js";
 
 const STATUSES = ["New", "Active", "Paused", "Done"];
 const view = (p, events, people) => ({
@@ -19,7 +19,8 @@ export default handler(async (req, res) => {
     const force = /[?&]refresh=1/.test(req.url || "");
     let [all, cal] = await Promise.all([loadAll(true), calendarEvents(force)]);
     if (await applyImports(all, cal.events)) all = await loadAll(true);
-    const unmatched = cal.events.filter((e) => e.prefixed && !eventOwner(e.name, all) && e.end > Date.now() - 14 * 86400e3);
+    const ignored = await ignoredNames();
+    const unmatched = cal.events.filter((e) => e.prefixed && !eventOwner(e.name, all) && !ignored.includes(norm(e.name)) && e.end > Date.now() - 14 * 86400e3);
     return ok(res, { students: all.map((p) => view(p, cal.events, all)), unmatched,
       calendar: { configured: cal.configured, at: cal.at || null, error: cal.error || null } });
   }
