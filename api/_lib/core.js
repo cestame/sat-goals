@@ -145,6 +145,7 @@ const ROSTER_VERSIONS = [
   { v: 2, add: [["Phuong"]] },
   { v: 3, rename: [["Una K.", "Euna K."], ["Phuong", "Phuong N."]], add: [["Joshua S."], ["Clayton"]] },
   { v: 4, remove: ["Bailee K."], add: [["Asher M."]] },
+  { v: 5, add: [["Srihan S."]] },
 ];
 /** Calendar names of former students: never listed as unmatched. */
 export async function ignoredNames() {
