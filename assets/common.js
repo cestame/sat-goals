@@ -318,7 +318,7 @@ window.SAT = (() => {
     return h("div", { class: "files" }, files.map((f) => h("div", { class: "file" },
       h("span", { class: "ficon k" + fileKind(f), "aria-hidden": "true", text: fileKind(f) }),
       h("div", { class: "fmeta" }, h("a", { href: fileHref(studentId, f), target: "_blank", rel: "noopener", class: "fname", text: f.name }),
-        h("span", { class: "xs muted", text: [fmtSize(f.size), f.at && f.scope !== "session" ? fmtDate(new Date(f.at).toISOString().slice(0, 10)) : ""].filter(Boolean).join(" · ") })),
+        h("span", { class: "xs muted", text: fmtSize(f.size) })),
       h("a", { class: "btn ghost sm", href: fileHref(studentId, f, true), "aria-label": `Download ${f.name}`, text: "Download" }),
       onDelete ? h("button", { type: "button", class: "btn ghost icon sm danger", "aria-label": `Delete ${f.name}`, text: "✕", onclick: () => onDelete(f) }) : null)));
   }
