@@ -254,3 +254,22 @@ details > summary::-webkit-details-marker{display:none}
 .fname{font-weight:600;text-decoration:none;color:var(--ink);overflow-wrap:anywhere;line-height:1.35}
 .fname:hover{text-decoration:underline}
 @media (max-width:520px){.file{grid-template-columns:auto minmax(0,1fr) auto}.file .btn.ghost.sm:not(.icon){display:none}}
+
+/* To-do card */
+.todo .todo-group{padding:14px 20px;border-top:1px solid var(--line-2);display:grid;gap:8px}
+.todo .card-h + .todo-group{border-top:0}
+.todo .todo-gh{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.todo .todo-gh h3{font-size:14px;margin:0}
+.todo .todo-group .srow{padding:10px 0}
+.todo .todo-add{display:flex;gap:8px;flex-wrap:wrap}
+.todo .todo-add input[type=text]{flex:1;min-width:200px}
+.todo .todo-items{display:grid}
+.todo .todo-item{display:flex;align-items:center;gap:10px;padding:7px 0;border-top:1px solid var(--line-2)}
+.todo .todo-item:first-child{border-top:0}
+.todo .todo-item input[type=checkbox]{width:18px;height:18px;flex:none;accent-color:var(--brand)}
+.todo .todo-item.done span.grow{text-decoration:line-through;color:var(--muted)}
+.todo .todo-more{justify-self:start}
+.todo .todo-foot{padding:10px 20px;border-top:1px solid var(--line-2)}
+.icon-btn{border:0;background:transparent;color:var(--muted);font-size:18px;line-height:1;width:28px;height:28px;border-radius:6px;cursor:pointer}
+.icon-btn:hover{background:var(--surface-2);color:var(--text)}
+.todo .grow{flex:1;min-width:0}

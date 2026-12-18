@@ -21,7 +21,8 @@ export default handler(async (req, res) => {
     if (await applyImports(all, cal.events)) all = await loadAll(true);
     const ignored = await ignoredNames();
     const unmatched = cal.events.filter((e) => e.prefixed && !eventOwner(e.name, all) && !ignored.includes(norm(e.name)) && e.end > Date.now() - 14 * 86400e3);
-    return ok(res, { students: all.map((p) => view(p, cal.events, all)), unmatched,
+    const todos = (await readJSON(P.todos, { items: [], dismissed: [] })).data || { items: [], dismissed: [] };
+    return ok(res, { students: all.map((p) => view(p, cal.events, all)), unmatched, todos,
       calendar: { configured: cal.configured, at: cal.at || null, error: cal.error || null } });
   }
   if (req.method !== "POST") return fail(res, 405, "Use POST");
@@ -31,6 +32,24 @@ export default handler(async (req, res) => {
   const tutorUpdate = (fn) => updateJSON(P.tutor(id), blankTutor(""), (t) => fn(upgradeTutor(t)));
   const studentUpdate = (fn) => updateJSON(P.student(id), null, (s) => (s ? fn(upgradeStudent(s)) : undefined));
 
+  // Tutor's own to-do list, plus "skip" marks for auto-generated reminders.
+  if (String(b.op || "").startsWith("todo")) {
+    const tid = str(b.tid, 40), key = str(b.key, 200);
+    const d = await updateJSON(P.todos, { items: [], dismissed: [] }, (cur) => {
+      const x = { items: [...(cur?.items || [])], dismissed: [...(cur?.dismissed || [])] };
+      if (b.op === "todoAdd") {
+        const text = str(b.text, 300).trim(); if (!text) return x;
+        x.items.push({ id: newId(), text, done: false, at: Date.now(), due: /^\d{4}-\d{2}-\d{2}$/.test(b.due || "") ? b.due : "" });
+      } else if (b.op === "todoToggle") x.items = x.items.map((i) => (i.id === tid ? { ...i, done: !!b.done, doneAt: b.done ? Date.now() : null } : i));
+      else if (b.op === "todoDelete") x.items = x.items.filter((i) => i.id !== tid);
+      else if (b.op === "todoClearDone") x.items = x.items.filter((i) => !i.done);
+      else if (b.op === "todoDismiss" && key) x.dismissed = [...new Set([...x.dismissed, key])].slice(-2000);
+      else if (b.op === "todoUndismiss") x.dismissed = x.dismissed.filter((k) => k !== key);
+      x.items = x.items.slice(-500);
+      return x;
+    });
+    return ok(res, { todos: d || (await readJSON(P.todos, { items: [], dismissed: [] })).data });
+  }
   if (b.op === "addStudent") {
     const name = str(b.name, 80).trim(); if (!name) return fail(res, 400, "Add a name.");
     const nid = newId();

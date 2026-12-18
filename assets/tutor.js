@@ -4,7 +4,7 @@
     sessionTitle, sessionSub, datebox, splitSessions, markdown, field, categorySelect, skillSelect, modal,
     questionForm, filterQuestions, questionFilters, questionTable, skillStats, skillBars, scoreTotal, scoreChart, scoreList, openScoreModal, goalsCard, homeworkCard, dueBadge, saver, hasUnsaved, clearUnsaved, homeworkTopics, needsHomework, fileList, uploadButton } = SAT;
   const STATUSES = ["Active", "New", "Paused", "Done"];
-  const S = { students: new Map(), cal: {}, unmatched: [], loaded: false, qf: { result: "miss" } };
+  const S = { students: new Map(), cal: {}, unmatched: [], todos: { items: [], dismissed: [] }, open: {}, loaded: false, qf: { result: "miss" } };
   const view = () => $("#view");
   const all = () => [...S.students.values()];
   const shape = (v) => ({ ...v, allQuestions: [...(v.studentQuestions || []), ...(v.questions || [])].sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : b.at - a.at)) });
@@ -12,7 +12,7 @@
   /* ---------- server ---------- */
   async function load(refresh) {
     const r = await api("/api/tutor" + (refresh ? "?refresh=1" : ""));
-    S.students = new Map(r.students.map((v) => [v.id, shape(v)])); S.cal = r.calendar || {}; S.unmatched = r.unmatched || []; S.loaded = true; S.at = Date.now();
+    S.students = new Map(r.students.map((v) => [v.id, shape(v)])); S.cal = r.calendar || {}; S.unmatched = r.unmatched || []; S.todos = r.todos || { items: [], dismissed: [] }; S.loaded = true; S.at = Date.now();
   }
   async function op(body) { const r = await api("/api/tutor", { body }); if (r.student) S.students.set(r.student.id, shape(r.student)); return r; }
   const safe = (p) => p.catch((e) => { toast(e.message); throw e; });
@@ -67,11 +67,10 @@
     const rows = all().flatMap((st) => (st.sessions || []).filter((s) => !s.cancelled).map((s) => ({ st, s })));
     const week = rows.filter(({ s }) => (s.end || s.start) >= now && s.start <= wk).sort((a, b) => a.s.start - b.s.start);
     const later = rows.filter(({ s }) => s.start > wk).length;
-    const needNotes = rows.filter(({ s }) => (s.end || s.start) < now && (s.end || s.start) > now - 21 * 86400e3 && !s.notes).sort((a, b) => b.s.start - a.s.start);
     const weekAgo = ymd(new Date(now - 7 * 86400e3));
     const qWeek = all().reduce((t, st) => t + st.allQuestions.filter((q) => q.date >= weekAgo).length, 0);
     const unprepped = week.filter(({ s }) => !s.prepared).length;
-    const needHw = rows.filter(({ st, s }) => (s.end || s.start) < now && needsHomework(s, st.files || [])).sort((a, b) => b.s.start - a.s.start);
+    const td = todoData(rows, now);
     const stat = (v, l, alert) => h("div", { class: "stat" + (alert ? " alert" : "") }, h("div", { class: "v", text: v }), h("div", { class: "l", text: l }));
     const days = h("div", {});
     let day = "", list = null;
@@ -86,18 +85,89 @@
         h("span", { class: "small " + (S.cal.error ? "err" : "muted"), text: calLine }),
         h("button", { type: "button", class: "btn sm", text: "Sync calendar", onclick: async (e) => { e.target.disabled = true; try { await load(true); render(); toast("Calendar synced"); } catch (x) { toast(x.message); } e.target.disabled = false; } })),
       h("div", { class: "stats" }, stat(week.length, "sessions in the next 7 days"), stat(unprepped, unprepped ? "not prepped yet" : "all prepped", unprepped > 0),
-        stat(needNotes.length, "recent sessions without notes", needNotes.length > 0), stat(needHw.length, needHw.length ? "need homework assigned" : "homework all assigned", needHw.length > 0), stat(qWeek, "questions logged this week")),
-      needHw.length ? h("div", { class: "card private" }, h("div", { class: "card-h" }, h("h2", { text: "Assign homework" }), h("span", { class: "small muted", text: "Notes are in for these sessions, but no homework yet" })),
-        h("div", { class: "list" }, needHw.slice(0, 8).map(({ st, s }) => hwReminderRow(st, s)))) : null,
+        stat(td.notes.length, td.notes.length ? "sessions need notes" : "notes all added", td.notes.length > 0), stat(td.hw.length, td.hw.length ? "sessions need homework" : "homework all assigned", td.hw.length > 0), stat(qWeek, "questions logged this week")),
+      todoCard(td),
       h("div", { class: "card" }, h("div", { class: "card-h" }, h("h2", { text: "This week" }), later ? h("span", { class: "small muted", text: `${later} more later` }) : null),
         week.length ? days : h("div", { class: "empty", text: "No sessions in the next 7 days. Sessions come from events titled “SAT - Name” on your Tutoring calendar." })),
-      needNotes.length ? h("div", { class: "card" }, h("div", { class: "card-h" }, h("h2", { text: "Add notes" }), h("span", { class: "small muted", text: "Paste your Granola notes so students can see them" })),
-        h("div", { class: "list" }, needNotes.slice(0, 8).map(({ st, s }) => sessionRow(st, s, { showName: true })))) : null,
       S.unmatched.length ? h("div", { class: "card" }, h("div", { class: "card-h" }, h("h2", { text: "Calendar names not on your roster" })),
         h("div", { class: "list" }, [...new Map(S.unmatched.map((e) => [e.name, e])).values()].map((e) => h("div", { class: "srow" }, h("span", { class: "avatar", text: initials(e.name) }),
           h("div", {}, h("div", { style: "font-weight:600", text: e.name }), h("div", { class: "small muted", text: "Next: " + fmtShort(e.start) })),
           h("div", { class: "ctl" }, h("button", { type: "button", class: "btn sm", text: "Link to student", onclick: () => openLinkModal(e.name) }),
             h("button", { type: "button", class: "btn sm primary", text: "Add as new", onclick: () => safe(op({ op: "addStudent", name: e.name, calNames: [e.name] })).then(async () => { await load(false); render(); toast("Added " + e.name); }) })))))) : null);
+  }
+  /* ---------- to-do list (overview) ---------- */
+  const TODO_DAYS = 60;   // auto reminders look back this far
+  const skipped = (k) => (S.todos.dismissed || []).includes(k);
+  const hasHw = (st, s) => !!(s.homework && s.homework.trim()) || (st.files || []).some((f) => f.scope === "session" && f.sessionId === s.id);
+  function todoData(rows, now) {
+    const since = now - TODO_DAYS * 86400e3;
+    const past = rows.filter(({ s }) => (s.end || s.start) < now && (s.end || s.start) > since).sort((a, b) => b.s.start - a.s.start);
+    const key = (kind, st, s) => `${kind}:${st.id}:${s ? s.id : ""}`;
+    const notes = past.filter(({ st, s }) => !(s.notes && s.notes.trim()) && !skipped(key("notes", st, s))).map((r) => ({ ...r, key: key("notes", r.st, r.s) }));
+    const hw = past.filter(({ st, s }) => !hasHw(st, s) && !skipped(key("hw", st, s))).map((r) => ({ ...r, key: key("hw", r.st, r.s) }));
+    const prep = rows.filter(({ s }) => s.start >= now && s.start <= now + 2 * 86400e3 && !s.prepared).sort((a, b) => a.s.start - b.s.start);
+    const book = all().filter((st) => !["Paused", "Done"].includes(st.status) && !nextSession(st))
+      .map((st) => ({ st, last: (st.sessions || []).filter((s) => !s.cancelled && s.start < now).sort((a, b) => b.start - a.start)[0], key: `book:${st.id}:` + ymd(new Date(now)).slice(0, 7) }))
+      .filter((r) => !skipped(r.key)).sort((a, b) => (b.last?.start || 0) - (a.last?.start || 0));
+    const mine = S.todos.items || [];
+    const open = mine.filter((i) => !i.done).length;
+    return { notes, hw, prep, book, mine, total: open + notes.length + hw.length + prep.length + book.length };
+  }
+  async function todoOp(body) {
+    const r = await api("/api/tutor", { body });
+    if (r.todos) S.todos = r.todos;
+    renderHome();
+  }
+  function todoGroup(id, title, sub, items, rowFn) {
+    if (!items.length) return null;
+    const open = S.open[id], shown = open ? items : items.slice(0, 5);
+    return h("div", { class: "todo-group" },
+      h("div", { class: "todo-gh" }, h("h3", { text: title }), h("span", { class: "badge" + (items.length ? " accent" : ""), text: String(items.length) }), sub ? h("span", { class: "xs muted grow", text: sub }) : null),
+      h("div", { class: "list" }, shown.map(rowFn)),
+      items.length > 5 ? h("button", { type: "button", class: "btn sm ghost todo-more", text: open ? "Show fewer" : `Show all ${items.length}`, onclick: () => { S.open[id] = !open; renderHome(); } }) : null);
+  }
+  const skipBtn = (k, label = "Skip") => h("button", { type: "button", class: "btn sm ghost", text: label, title: "Hide this reminder", onclick: () => safe(todoOp({ op: "todoDismiss", key: k })) });
+  function todoSessionRow({ st, s, key }, kind) {
+    const href = `#session/${st.id}/${encodeURIComponent(s.id)}`;
+    const topics = kind === "hw" && s.notes ? homeworkTopics(s, st.allQuestions).slice(0, 3) : [];
+    return h("div", { class: "srow" }, datebox(s.start),
+      h("div", { style: "min-width:0;display:grid;gap:4px" },
+        h("a", { href, style: "font-weight:700;text-decoration:none;color:inherit", text: `${st.name} · ${sessionTitle(s)}` }),
+        h("span", { class: "small muted", text: [relDay(s.start) || fmtShort(s.start), KIND[s.kind], kind === "hw" && !s.notes ? "no notes yet either" : ""].filter(Boolean).join(" · ") }),
+        topics.length ? h("div", { class: "row", style: "gap:6px" }, h("span", { class: "xs muted", text: "Suggested:" }), topics.map((x) => h("span", { class: "badge brand", title: x.why, text: x.skill }))) : null),
+      h("div", { class: "ctl" }, kind === "hw" ? skipBtn(key, "No homework") : skipBtn(key),
+        h("a", { class: "btn sm primary", href: kind === "hw" ? href + "#hw" : href, text: kind === "hw" ? "Add homework" : "Add notes" })));
+  }
+  function todoCard(td) {
+    const text = h("input", { type: "text", placeholder: "Add a to-do, e.g. Send Joshua the grammar rules sheet", maxlength: "300", "aria-label": "New to-do" });
+    const due = h("input", { type: "date", "aria-label": "Due date (optional)", style: "width:auto" });
+    const add = async () => { if (!text.value.trim()) { text.focus(); return; } const v = text.value; text.value = ""; await safe(todoOp({ op: "todoAdd", text: v, due: due.value })); };
+    text.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); add(); } });
+    const today = ymd(new Date());
+    const mine = [...td.mine].sort((a, b) => (a.done - b.done) || ((a.due || "9999") < (b.due || "9999") ? -1 : (a.due || "9999") > (b.due || "9999") ? 1 : a.at - b.at));
+    const doneCount = mine.filter((i) => i.done).length;
+    const mineRow = (i) => h("div", { class: "todo-item" + (i.done ? " done" : "") },
+      h("input", { type: "checkbox", checked: i.done, "aria-label": (i.done ? "Mark not done: " : "Mark done: ") + i.text, onchange: (e) => safe(todoOp({ op: "todoToggle", tid: i.id, done: e.target.checked })) }),
+      h("span", { class: "grow", text: i.text }),
+      i.due ? h("span", { class: "badge" + (!i.done && i.due < today ? " bad" : !i.done && i.due === today ? " accent" : ""), text: (i.due < today && !i.done ? "Overdue · " : i.due === today ? "Today · " : "Due ") + fmtDate(i.due) }) : null,
+      h("button", { type: "button", class: "icon-btn", "aria-label": "Delete to-do: " + i.text, title: "Delete", text: "×", onclick: () => safe(todoOp({ op: "todoDelete", tid: i.id })) }));
+    const sk = S.todos.dismissed || [];
+    return h("div", { class: "card private todo" },
+      h("div", { class: "card-h" }, h("h2", { text: "To-do" }), h("span", { class: "small muted", text: td.total ? `${td.total} open · every session needs notes and homework` : "All caught up" })),
+      h("div", { class: "todo-group" },
+        h("div", { class: "todo-gh" }, h("h3", { text: "Your to-dos" }), h("span", { class: "badge", text: String(mine.length - doneCount) })),
+        h("div", { class: "todo-add" }, text, due, h("button", { type: "button", class: "btn primary sm", text: "Add", onclick: add })),
+        mine.length ? h("div", { class: "todo-items" }, mine.map(mineRow)) : h("div", { class: "xs muted", style: "padding:2px 0 4px", text: "Nothing here yet. Reminders about sessions are added for you below." }),
+        doneCount ? h("button", { type: "button", class: "btn sm ghost todo-more", text: `Clear ${doneCount} done`, onclick: () => safe(todoOp({ op: "todoClearDone" })) }) : null),
+      todoGroup("notes", "Add session notes", "Paste your Granola notes", td.notes, (r) => todoSessionRow(r, "notes")),
+      todoGroup("hw", "Assign homework", "Homework text or attached files", td.hw, (r) => todoSessionRow(r, "hw")),
+      todoGroup("prep", "Prep for upcoming sessions", "Next 48 hours", td.prep, ({ st, s }) => sessionRow(st, s, { showName: true, after: renderHome })),
+      todoGroup("book", "Book a next session", "No upcoming session on the calendar", td.book, ({ st, last, key }) => h("div", { class: "srow" },
+        h("span", { class: "avatar", text: initials(st.name) }),
+        h("div", { style: "min-width:0;display:grid;gap:2px" }, h("a", { href: `#student/${st.id}`, style: "font-weight:700;text-decoration:none;color:inherit", text: st.name }),
+          h("span", { class: "small muted", text: last ? "Last session " + fmtShort(last.start) : "No sessions yet" })),
+        h("div", { class: "ctl" }, skipBtn(key, "Skip this month")))),
+      sk.length ? h("div", { class: "todo-foot" }, h("button", { type: "button", class: "btn sm ghost", text: `Bring back ${sk.length} skipped reminder${sk.length === 1 ? "" : "s"}`, onclick: async () => { for (const k of sk) await api("/api/tutor", { body: { op: "todoUndismiss", key: k } }); await load(false); renderHome(); } })) : null);
   }
   function hwReminderRow(st, s) {
     const href = `#session/${st.id}/${encodeURIComponent(s.id)}`;
