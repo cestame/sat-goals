@@ -231,7 +231,7 @@
         resourcesCard(st),
         goalsCard((p.goals || []).map((g) => ({ ...g })), (goals) => safe(op({ op: "profile", id, profile: { goals } })), { id: "tg_new", title: "Goals", badge: "Student can edit too", empty: "No goals yet." }),
         h("div", { class: "card" }, h("div", { class: "card-h" }, h("h3", { text: "Scores" }), h("button", { type: "button", class: "btn sm", text: "Add score", onclick: () => openScoreModal(async (score) => { await op({ op: "addScore", id, score }); render(); toast("Score added"); }) })),
-          h("div", { class: "card-b" }, chart, scoreList(st.scores || [], { canDelete: () => true, onDelete: (s) => safe(op({ op: "deleteScore", id, scoreId: s.id })).then(render) }))),
+          h("div", { class: "card-b" }, chart, scoreList(st.scores || [], { canDelete: () => true, onDelete: (s) => safe(op({ op: "deleteScore", id, scoreId: s.id })).then(render) }), SAT.domainBars(SAT.latestBreakdown(st.scores)))),
         p.about ? h("div", { class: "card" }, h("div", { class: "card-h" }, h("h3", { text: "About" })), h("div", { class: "card-b" }, markdown(p.about))) : null));
   }
   function resourcesCard(st) {

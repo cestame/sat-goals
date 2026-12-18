@@ -54,7 +54,7 @@
 
     const chart = scoreChart(me.scores, p.target);
     const scoresCard = h("div", { class: "card" }, h("div", { class: "card-h" }, h("h3", { text: "Scores" }), h("button", { type: "button", class: "btn sm", text: "Add score", onclick: () => openScoreModal(async (score) => { await act({ op: "addScore", score }); render(); toast("Score added"); }) })),
-      h("div", { class: "card-b" }, chart, scoreList(me.scores, { canDelete: (s) => s.by === "student", onDelete: async (s) => { await act({ op: "deleteScore", scoreId: s.id }); render(); } })));
+      h("div", { class: "card-b" }, chart, scoreList(me.scores, { canDelete: (s) => s.by === "student", onDelete: async (s) => { await act({ op: "deleteScore", scoreId: s.id }); render(); } }), SAT.domainBars(SAT.latestBreakdown(me.scores))));
 
     const goals = goalsCard((p.goals || []).map((g) => ({ ...g })), async (goals) => { try { await act({ op: "profile", profile: { goals } }); } catch (e) { toast(e.message); } },
       { title: "Your goals", badge: "Optional", empty: "Want to set a goal? Add one below. Your tutor can see these." });

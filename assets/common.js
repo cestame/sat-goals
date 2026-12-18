@@ -245,22 +245,58 @@ window.SAT = (() => {
     if (!list.length) return h("div", { class: "empty", style: "padding:6px 0", text: "No scores yet." });
     return h("div", { class: "table-wrap" }, h("table", {}, h("thead", {}, h("tr", {}, ["Test", "R&W", "Math", "Total", ""].map((t) => h("th", { text: t })))),
       h("tbody", {}, list.map((s) => h("tr", {},
-        h("td", {}, h("div", { style: "font-weight:600", text: s.type }), h("div", { class: "sub", text: s.date ? fmtDate(s.date) : "" })),
+        h("td", {}, h("div", { style: "font-weight:600", text: s.type }), h("div", { class: "sub", text: [s.date ? fmtDate(s.date) : "", s.totalQ ? `${s.correct ?? "?"}/${s.totalQ} correct` : "", s.domains ? "skill bars below" : ""].filter(Boolean).join(" · ") })),
         h("td", { class: "num mono", text: s.rw ?? "—" }), h("td", { class: "num mono", text: s.math ?? "—" }), h("td", { class: "num mono", style: "font-weight:700", text: scoreTotal(s) ?? "—" }),
         h("td", {}, canDelete(s) ? h("button", { type: "button", class: "btn ghost icon sm danger", "aria-label": "Delete score", text: "✕", onclick: () => onDelete(s) }) : null))))));
   }
+  /** The 8 College Board domains as 7-segment bars, like the official score report. */
+  const DOMAIN_ORDER = [["RW", ["info", "craft", "expr", "conv"]], ["Math", ["alg", "adv", "psda", "geo"]]];
+  function domainBars(s) {
+    if (!s || !s.domains || !Object.keys(s.domains).length) return null;
+    const lv = s.levels || {};
+    const row = (k) => {
+      const n = s.domains[k]; if (n == null) return null;
+      return h("div", { class: "dom" },
+        h("div", { class: "dom-h" }, h("span", { class: "dom-n", text: CATEGORIES[k].name }), h("span", { class: "xs muted mono", text: `${n}/7` })),
+        h("div", { class: "dom-bar", role: "img", "aria-label": `${CATEGORIES[k].name}: ${n} of 7` }, Array.from({ length: 7 }, (_, i) => h("span", { class: i < n ? "on" + (n <= 4 ? " low" : "") : "" }))),
+        lv[k] ? h("span", { class: "xs muted", text: "Difficulty level: " + lv[k] }) : null);
+    };
+    const weakest = Object.entries(s.domains).sort((a, b) => a[1] - b[1]).filter(([, n], i, arr) => n === arr[0][1] && n < 7).map(([k]) => CATEGORIES[k].name);
+    return h("div", { class: "domains" },
+      h("div", { class: "row", style: "justify-content:space-between;gap:8px" },
+        h("span", { class: "eyebrow", text: `Skill breakdown · ${s.type}${s.date ? " · " + fmtDate(s.date) : ""}` }),
+        s.totalQ ? h("span", { class: "xs muted", text: `${s.correct ?? "?"} of ${s.totalQ} correct` }) : null),
+      h("div", { class: "dom-grid" }, DOMAIN_ORDER.map(([sec, keys]) => h("div", { class: "dom-col" },
+        h("div", { class: "dom-sec", text: sec === "RW" ? "Reading and Writing" : "Math" }), keys.map(row)))),
+      weakest.length ? h("p", { class: "xs muted", style: "margin:0", text: "Lowest: " + weakest.join(", ") }) : null);
+  }
+  const latestBreakdown = (scores) => [...(scores || [])].filter((s) => s.domains && Object.keys(s.domains).length).sort((a, b) => ((a.date || "") < (b.date || "") ? 1 : -1))[0];
   function openScoreModal(onSave) {
     const type = h("select", { id: "sc_type" }, ["Official SAT", "PSAT", "Bluebook practice test", "Other practice test", "Diagnostic"].map((t) => h("option", { value: t, text: t })));
     const date = h("input", { type: "date", id: "sc_date", value: today() });
     const rw = h("input", { type: "number", id: "sc_rw", min: "200", max: "800", step: "10", inputmode: "numeric" });
     const math = h("input", { type: "number", id: "sc_math", min: "200", max: "800", step: "10", inputmode: "numeric" });
+    const segs = {}, lvls = {};
+    const domRow = (k) => {
+      segs[k] = h("select", { "aria-label": CATEGORIES[k].name + " bars filled" }, [h("option", { value: "", text: "—" }), ...Array.from({ length: 8 }, (_, i) => h("option", { value: String(i), text: `${i}/7` }))]);
+      lvls[k] = h("select", { "aria-label": CATEGORIES[k].name + " difficulty level" }, ["", "Easy", "Medium", "Hard"].map((v) => h("option", { value: v, text: v || "Level" })));
+      return h("div", { class: "dom-in" }, h("span", { class: "small", text: CATEGORIES[k].name }), segs[k], lvls[k]);
+    };
+    const correct = h("input", { type: "number", min: "0", max: "200", inputmode: "numeric", placeholder: "Correct", "aria-label": "Questions correct" });
+    const totalQ = h("input", { type: "number", min: "1", max: "200", inputmode: "numeric", placeholder: "Total", "aria-label": "Total questions" });
+    const details = h("details", { class: "dom-details" }, h("summary", { text: "Skill bars from the score report (optional)" }),
+      h("p", { class: "xs muted", text: "On the College Board report, count the filled segments in each domain's bar (out of 7)." }),
+      DOMAIN_ORDER.map(([, keys]) => keys.map(domRow)),
+      h("div", { class: "dom-in" }, h("span", { class: "small", text: "Questions correct" }), correct, totalQ));
     modal("Add a score", h("div", { class: "grid2", style: "grid-template-columns:1fr" },
       h("div", { class: "grid2" }, field("Test", type), field("Date", date)),
-      h("div", { class: "grid2" }, field("Reading and Writing", rw, "200–800"), field("Math", math, "200–800"))), async () => {
+      h("div", { class: "grid2" }, field("Reading and Writing", rw, "200–800"), field("Math", math, "200–800")), details), async () => {
       const ok = (v, lo, hi) => !v || (Number(v) >= lo && Number(v) <= hi);
       if (!rw.value && !math.value) throw new Error("Add at least one section score.");
       if (!ok(rw.value, 200, 800) || !ok(math.value, 200, 800)) throw new Error("Section scores go from 200 to 800.");
-      await onSave({ type: type.value, date: date.value, rw: rw.value, math: math.value });
+      const domains = {}, levels = {};
+      for (const k in segs) { if (segs[k].value !== "") domains[k] = Number(segs[k].value); if (lvls[k].value) levels[k] = lvls[k].value; }
+      await onSave({ type: type.value, date: date.value, rw: rw.value, math: math.value, domains, levels, correct: correct.value, totalQ: totalQ.value });
     }, "Add score");
   }
 
@@ -438,5 +474,5 @@ window.SAT = (() => {
 
   return { $, h, toast, api, logout, CATEGORIES, SECTION, KIND, RESULT, catOf, ymd, today, fmtDate, fmtDay, fmtShort, fmtTime, daysUntil, relDay, isToday, ago, initials,
     sessionTitle, sessionSub, datebox, splitSessions, markdown, field, categorySelect, skillSelect, modal,
-    questionForm, filterQuestions, questionFilters, questionTable, skillStats, skillBars, scoreTotal, scoreChart, scoreList, openScoreModal, goalsCard, dueBadge, homeworkItems, homeworkCard, saver, hasUnsaved, clearUnsaved, homeworkTopics, needsHomework, fmtSize, fileKind, fileHref, fileList, uploadButton };
+    questionForm, filterQuestions, questionFilters, questionTable, skillStats, skillBars, scoreTotal, scoreChart, scoreList, openScoreModal, domainBars, latestBreakdown, goalsCard, dueBadge, homeworkItems, homeworkCard, saver, hasUnsaved, clearUnsaved, homeworkTopics, needsHomework, fmtSize, fileKind, fileHref, fileList, uploadButton };
 })();

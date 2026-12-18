@@ -300,6 +300,11 @@ export async function applyImports(all, events) {
   const applied = [];
   for (const it of todo) {
     const pid = eventOwner(String(it.student || ""), all); if (!pid) continue;
+    if (it.score) {   // a score report: added to the student's scores once
+      let sc; try { sc = cleanScore({ ...it.score, importKey: it.key }); } catch { continue; }
+      await updateJSON(P.student(pid), null, (s) => (s ? (s.scores || []).some((x) => x.importKey === it.key) ? undefined : { ...s, scores: [...(s.scores || []), { ...sc, by: "tutor" }].slice(-100) } : undefined));
+      applied.push(it.key); continue;
+    }
     const person = all.find((p) => p.id === pid);
     const day = mergeSessions(person, events, all).find((x) => !x.cancelled && localDate(x.start) === it.date);
     const patch = cleanSessionPatch(it.patch || {});
@@ -364,7 +369,16 @@ export function cleanScore(o = {}) {
   const rw = score(o.rw, 200, 800), math = score(o.math, 200, 800);
   const total = rw && math ? rw + math : score(o.total, 400, 1600);
   if (!rw && !math && !total) throw Object.assign(new Error("Add at least one score."), { status: 400 });
-  return { id: newId(), date: date(o.date), type: str(o.type, 60) || "Practice test", rw, math, total, at: now() };
+  // College Board score reports show each of the 8 domains as a bar of 7 segments, with a difficulty level.
+  const domains = {}, levels = {};
+  for (const k of Object.keys(CATEGORIES)) {
+    const n = score(o.domains?.[k], 0, 7); if (n != null) domains[k] = n;
+    if (["Easy", "Medium", "Hard"].includes(o.levels?.[k])) levels[k] = o.levels[k];
+  }
+  const totalQ = score(o.totalQ, 1, 200), correct = score(o.correct, 0, 200);
+  return { id: newId(), date: date(o.date), type: str(o.type, 60) || "Practice test", rw, math, total, at: now(),
+    ...(Object.keys(domains).length ? { domains } : {}), ...(Object.keys(levels).length ? { levels } : {}),
+    ...(totalQ ? { totalQ, correct: correct != null && correct <= totalQ ? correct : null } : {}), ...(o.importKey ? { importKey: str(o.importKey, 80) } : {}) };
 }
 export function cleanQuestion(o = {}, by) {
   const c = cat(o.category ?? o.domain);

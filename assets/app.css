@@ -273,3 +273,20 @@ details > summary::-webkit-details-marker{display:none}
 .icon-btn{border:0;background:transparent;color:var(--muted);font-size:18px;line-height:1;width:28px;height:28px;border-radius:6px;cursor:pointer}
 .icon-btn:hover{background:var(--surface-2);color:var(--text)}
 .todo .grow{flex:1;min-width:0}
+
+/* College Board style skill bars */
+.domains{display:grid;gap:10px;margin-top:14px;padding-top:14px;border-top:1px solid var(--line-2)}
+.dom-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px 24px}
+.dom-col{display:grid;gap:10px;align-content:start}
+.dom-sec{font-weight:700;font-size:13px}
+.dom{display:grid;gap:4px}
+.dom-h{display:flex;justify-content:space-between;gap:8px;font-size:13px}
+.dom-n{font-weight:600}
+.dom-bar{display:grid;grid-template-columns:repeat(7,1fr);gap:3px}
+.dom-bar span{height:8px;border-radius:2px;background:var(--line)}
+.dom-bar span.on{background:var(--brand)}
+.dom-bar span.on.low{background:var(--accent)}
+.dom-details{border:1px solid var(--line-2);border-radius:var(--r-sm);padding:8px 12px}
+.dom-details summary{cursor:pointer;font-weight:600;font-size:13.5px}
+.dom-in{display:grid;grid-template-columns:1fr auto auto;gap:8px;align-items:center;margin-top:6px}
+.dom-in select,.dom-in input{width:auto;min-width:80px}
