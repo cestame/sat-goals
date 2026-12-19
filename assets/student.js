@@ -62,6 +62,12 @@
     const qCard = h("div", { class: "card" }, h("div", { class: "card-h" }, h("h3", { text: "Question practice" }), h("a", { href: "#questions", class: "btn sm", text: "Log a question" })),
       h("div", { class: "card-b" }, h("p", { class: "small muted", text: `${me.questions.length} logged · ${misses} to review` }), skillBars(me.questions, 4)));
 
+    const plan = me.plan && Array.isArray(me.plan.steps) && me.plan.steps.length ? me.plan : null;
+    const planCard = plan ? h("div", { class: "card" }, h("div", { class: "card-h" }, h("h3", { text: "Study plan" }), h("span", { class: "xs muted", text: `${plan.steps.filter((x) => x.done).length} of ${plan.steps.length} done` })),
+      h("div", { class: "card-b", style: "display:grid;gap:10px" },
+        plan.summary ? h("p", { class: "small muted", style: "margin:0", text: plan.summary }) : null,
+        h("ol", { class: "plan-list" }, plan.steps.map((x) => h("li", { class: x.done ? "done" : "" },
+          h("div", { class: "plan-t", text: (x.done ? "✓ " : "") + x.title }), x.focus ? h("div", { class: "small muted", text: x.focus }) : null))))) : null;
     const resFiles = (me.files || []).filter((f) => f.scope !== "session");
     const resCard = resFiles.length ? h("div", { class: "card" }, h("div", { class: "card-h" }, h("h3", { text: "Resources" }), h("span", { class: "xs muted", text: `${resFiles.length} file${resFiles.length === 1 ? "" : "s"}` })),
       h("div", { class: "card-b" }, fileList(resFiles, { studentId: me.id }))) : null;
@@ -69,7 +75,7 @@
       onToggle: async (x, done) => { try { await act({ op: "homework", sessionId: x.id, done }); render(); toast(done ? "Nice work!" : "Marked not done"); } catch (e) { toast(e.message); } } });
     view().replaceChildren(
       h("div", { class: "page-head" }, h("div", { class: "grow" }, h("span", { class: "eyebrow", text: new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" }) }), h("h1", { text: `Welcome back, ${me.name.split(" ")[0]}` }))),
-      h("div", { class: "cols" }, h("div", { class: "stack" }, hero, hwCard, upcomingCard, pastCard, qCard), h("div", { class: "stack" }, testCard, resCard, scoresCard, goals)));
+      h("div", { class: "cols" }, h("div", { class: "stack" }, hero, hwCard, upcomingCard, pastCard, qCard), h("div", { class: "stack" }, testCard, planCard, resCard, scoresCard, goals)));
   }
   function openTestModal() {
     const p = me.profile || {};

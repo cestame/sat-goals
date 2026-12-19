@@ -290,3 +290,9 @@ details > summary::-webkit-details-marker{display:none}
 .dom-details summary{cursor:pointer;font-weight:600;font-size:13.5px}
 .dom-in{display:grid;grid-template-columns:1fr auto auto;gap:8px;align-items:center;margin-top:6px}
 .dom-in select,.dom-in input{width:auto;min-width:80px}
+
+/* Student study plan */
+.plan-list{margin:0;padding-left:20px;display:grid;gap:8px}
+.plan-list li::marker{color:var(--muted);font-size:12px}
+.plan-t{font-weight:600;font-size:14px}
+.plan-list li.done .plan-t{color:var(--muted)}

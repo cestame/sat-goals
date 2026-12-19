@@ -305,6 +305,17 @@ export async function applyImports(all, events) {
       await updateJSON(P.student(pid), null, (s) => (s ? (s.scores || []).some((x) => x.importKey === it.key) ? undefined : { ...s, scores: [...(s.scores || []), { ...sc, by: "tutor" }].slice(-100) } : undefined));
       applied.push(it.key); continue;
     }
+    if (it.plan || it.profile) {   // a course plan (replaces) and/or empty profile fields (test date, target)
+      if (it.plan) await updateJSON(P.tutor(pid), null, (t) => (t ? { ...t, plan: cleanPlan(it.plan) } : undefined));
+      if (it.profile) await updateJSON(P.student(pid), null, (s) => {
+        if (!s) return undefined;
+        const p = { ...(s.profile || {}) };
+        if (!p.testDate && /^\d{4}-\d{2}-\d{2}$/.test(it.profile.testDate || "")) p.testDate = it.profile.testDate;
+        if (p.target == null && Number(it.profile.target) >= 400 && Number(it.profile.target) <= 1600) p.target = Number(it.profile.target);
+        return { ...s, profile: p };
+      });
+      applied.push(it.key); continue;
+    }
     const person = all.find((p) => p.id === pid);
     const day = mergeSessions(person, events, all).find((x) => !x.cancelled && localDate(x.start) === it.date);
     const patch = cleanSessionPatch(it.patch || {});
