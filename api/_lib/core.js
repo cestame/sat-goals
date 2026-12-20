@@ -305,6 +305,11 @@ export async function applyImports(all, events) {
       await updateJSON(P.student(pid), null, (s) => (s ? (s.scores || []).some((x) => x.importKey === it.key) ? undefined : { ...s, scores: [...(s.scores || []), { ...sc, by: "tutor" }].slice(-100) } : undefined));
       applied.push(it.key); continue;
     }
+    if (it.link) {   // a shared link, added once (skipped if that URL is already there)
+      let ln; try { ln = cleanLink(it.link); } catch { continue; }
+      await updateJSON(P.tutor(pid), null, (t) => (t ? (t.links || []).some((x) => x.url === ln.url) ? undefined : { ...t, links: [...(t.links || []), ln].slice(-200) } : undefined));
+      applied.push(it.key); continue;
+    }
     if (it.plan || it.profile) {   // a course plan (replaces) and/or empty profile fields (test date, target)
       if (it.plan) await updateJSON(P.tutor(pid), null, (t) => (t ? { ...t, plan: cleanPlan(it.plan) } : undefined));
       if (it.profile) await updateJSON(P.student(pid), null, (s) => {
@@ -429,6 +434,14 @@ export function cleanFileRecord(o = {}, studentId) {
 export const publicFile = (f) => ({ id: f.id, name: f.name, size: f.size, type: f.type, scope: f.scope, sessionId: f.sessionId, at: f.at });
 export { head, del };
 
+/** A link the tutor shares with a student (http/https only). */
+export function cleanLink(l = {}) {
+  const url = str(l.url, 600).trim();
+  if (!/^https?:\/\/[^\s]+$/i.test(url)) throw new Error("Enter a full link starting with https://");
+  let title = str(l.title, 120).trim();
+  if (!title) { try { title = new URL(url).hostname.replace(/^www\./, ""); } catch { title = "Link"; } }
+  return { id: newId(), title, url, at: Date.now() };
+}
 export function cleanPlan(p = {}) {
   return { summary: str(p.summary, 400),
     steps: (Array.isArray(p.steps) ? p.steps : []).slice(0, 20).map((s) => ({ id: str(s.id, 40) || newId(), title: str(s.title, 140), focus: str(s.focus, 500), done: !!s.done })) };

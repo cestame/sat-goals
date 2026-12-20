@@ -322,6 +322,16 @@ window.SAT = (() => {
       h("a", { class: "btn ghost sm", href: fileHref(studentId, f, true), "aria-label": `Download ${f.name}`, text: "Download" }),
       onDelete ? h("button", { type: "button", class: "btn ghost icon sm danger", "aria-label": `Delete ${f.name}`, text: "✕", onclick: () => onDelete(f) }) : null)));
   }
+  /** Shared links (opens in a new tab). */
+  function linkList(links, { onDelete } = {}) {
+    if (!links || !links.length) return null;
+    return h("div", { class: "files" }, links.map((l) => h("div", { class: "file" },
+      h("span", { class: "ficon klink", "aria-hidden": "true", text: "LINK" }),
+      h("div", { class: "fmeta" }, h("a", { href: l.url, target: "_blank", rel: "noopener noreferrer", class: "fname", text: l.title }),
+        h("span", { class: "xs muted", text: (() => { try { return new URL(l.url).hostname.replace(/^www\./, ""); } catch { return ""; } })() })),
+      h("a", { class: "btn ghost sm", href: l.url, target: "_blank", rel: "noopener noreferrer", "aria-label": `Open ${l.title}`, text: "Open" }),
+      onDelete ? h("button", { type: "button", class: "btn ghost icon sm danger", "aria-label": `Delete ${l.title}`, text: "✕", onclick: () => onDelete(l) }) : null)));
+  }
   const ACCEPT = ".pdf,.png,.jpg,.jpeg,.gif,.webp,.heic,.txt,.csv,.md,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.zip";
   /** Upload button (tutor only): sends files straight to private storage, then records them on the student. */
   function uploadButton(label, { studentId, scope, sessionId, onDone, addRecord }) {
@@ -474,5 +484,5 @@ window.SAT = (() => {
 
   return { $, h, toast, api, logout, CATEGORIES, SECTION, KIND, RESULT, catOf, ymd, today, fmtDate, fmtDay, fmtShort, fmtTime, daysUntil, relDay, isToday, ago, initials,
     sessionTitle, sessionSub, datebox, splitSessions, markdown, field, categorySelect, skillSelect, modal,
-    questionForm, filterQuestions, questionFilters, questionTable, skillStats, skillBars, scoreTotal, scoreChart, scoreList, openScoreModal, domainBars, latestBreakdown, goalsCard, dueBadge, homeworkItems, homeworkCard, saver, hasUnsaved, clearUnsaved, homeworkTopics, needsHomework, fmtSize, fileKind, fileHref, fileList, uploadButton };
+    questionForm, filterQuestions, questionFilters, questionTable, skillStats, skillBars, scoreTotal, scoreChart, scoreList, openScoreModal, domainBars, latestBreakdown, goalsCard, dueBadge, homeworkItems, homeworkCard, saver, hasUnsaved, clearUnsaved, homeworkTopics, needsHomework, fmtSize, fileKind, fileHref, linkList, fileList, uploadButton };
 })();

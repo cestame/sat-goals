@@ -2,7 +2,7 @@
   "use strict";
   const { $, h, toast, api, logout, CATEGORIES, KIND, fmtDate, fmtDay, fmtShort, fmtTime, daysUntil, relDay, initials,
     sessionTitle, sessionSub, datebox, splitSessions, markdown, field, modal, questionForm, filterQuestions, questionFilters, questionTable,
-    skillBars, scoreChart, scoreList, openScoreModal, goalsCard, scoreTotal, homeworkCard, dueBadge, fileList } = SAT;
+    skillBars, scoreChart, scoreList, openScoreModal, goalsCard, scoreTotal, homeworkCard, dueBadge, fileList, linkList } = SAT;
   let me = null;
   const qf = { result: "miss" };
   const view = () => $("#view");
@@ -69,8 +69,9 @@
         h("ol", { class: "plan-list" }, plan.steps.map((x) => h("li", { class: x.done ? "done" : "" },
           h("div", { class: "plan-t", text: (x.done ? "✓ " : "") + x.title }), x.focus ? h("div", { class: "small muted", text: x.focus }) : null))))) : null;
     const resFiles = (me.files || []).filter((f) => f.scope !== "session");
-    const resCard = resFiles.length ? h("div", { class: "card" }, h("div", { class: "card-h" }, h("h3", { text: "Resources" }), h("span", { class: "xs muted", text: `${resFiles.length} file${resFiles.length === 1 ? "" : "s"}` })),
-      h("div", { class: "card-b" }, fileList(resFiles, { studentId: me.id }))) : null;
+    const resLinks = me.links || [], resN = resFiles.length + resLinks.length;
+    const resCard = resN ? h("div", { class: "card" }, h("div", { class: "card-h" }, h("h3", { text: "Resources" }), h("span", { class: "xs muted", text: `${resN} item${resN === 1 ? "" : "s"}` })),
+      h("div", { class: "card-b", style: "display:grid;gap:10px" }, linkList(resLinks), fileList(resFiles, { studentId: me.id }))) : null;
     const hwCard = homeworkCard(me.sessions, { files: me.files || [], studentId: me.id, isDone: (x) => x.hwDone, href: (x) => "#session/" + encodeURIComponent(x.id), emptyText: "No homework right now. Nice!",
       onToggle: async (x, done) => { try { await act({ op: "homework", sessionId: x.id, done }); render(); toast(done ? "Nice work!" : "Marked not done"); } catch (e) { toast(e.message); } } });
     view().replaceChildren(

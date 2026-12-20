@@ -296,3 +296,4 @@ details > summary::-webkit-details-marker{display:none}
 .plan-list li::marker{color:var(--muted);font-size:12px}
 .plan-t{font-weight:600;font-size:14px}
 .plan-list li.done .plan-t{color:var(--muted)}
+.ficon.klink{background:var(--brand-soft);color:var(--brand-text);font-size:9px}

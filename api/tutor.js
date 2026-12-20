@@ -1,6 +1,6 @@
 // Tutor-only: every student, every session. Requires the tutor's signed cookie.
 import { handler, readBody, ok, fail, requireTutor, ensureSeed, loadAll, loadStudent, readJSON, writeJSON, updateJSON, removePrefix,
-  P, blankStudent, blankTutor, newId, str, norm, cleanProfile, cleanQuestion, cleanScore, cleanSessionPatch, cleanPlan,
+  P, blankStudent, blankTutor, newId, str, norm, cleanProfile, cleanQuestion, cleanScore, cleanSessionPatch, cleanPlan, cleanLink,
   calendarEvents, mergeSessions, eventOwner, applyImports, ignoredNames, upgradeStudent, upgradeTutor, cleanFileRecord, publicFile, head, del } from "./_lib/core.js";
 
 const STATUSES = ["New", "Active", "Paused", "Done"];
@@ -10,6 +10,7 @@ const view = (p, events, people) => ({
   status: p.tutor.status, calNames: p.tutor.calNames, notes: p.tutor.notes, plan: p.tutor.plan, questions: p.tutor.questions,
   sessions: mergeSessions(p, events, people),
   files: (p.tutor.files || []).map(publicFile),
+  links: p.tutor.links || [],
 });
 
 export default handler(async (req, res) => {
@@ -106,6 +107,8 @@ export default handler(async (req, res) => {
       await tutorUpdate((t) => { t.files = [...(t.files || []), rec].slice(-500); return t; });
       return back(id);
     }
+    case "addLink": { const ln = cleanLink(b.link || {}); await tutorUpdate((t) => { t.links = [...(t.links || []), ln].slice(-200); return t; }); return back(id); }
+    case "deleteLink": { const lid = str(b.linkId, 40); await tutorUpdate((t) => { t.links = (t.links || []).filter((x) => x.id !== lid); return t; }); return back(id); }
     case "deleteFile": {
       const fid = str(b.fileId, 40); let gone = null;
       await tutorUpdate((t) => { gone = (t.files || []).find((f) => f.id === fid); t.files = (t.files || []).filter((f) => f.id !== fid); return t; });

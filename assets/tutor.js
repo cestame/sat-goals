@@ -2,7 +2,7 @@
   "use strict";
   const { $, h, toast, api, logout, CATEGORIES, KIND, ymd, today, fmtDate, fmtDay, fmtShort, fmtTime, daysUntil, relDay, ago, initials,
     sessionTitle, sessionSub, datebox, splitSessions, markdown, field, categorySelect, skillSelect, modal,
-    questionForm, filterQuestions, questionFilters, questionTable, skillStats, skillBars, scoreTotal, scoreChart, scoreList, openScoreModal, goalsCard, homeworkCard, dueBadge, saver, hasUnsaved, clearUnsaved, homeworkTopics, needsHomework, fileList, uploadButton } = SAT;
+    questionForm, filterQuestions, questionFilters, questionTable, skillStats, skillBars, scoreTotal, scoreChart, scoreList, openScoreModal, goalsCard, homeworkCard, dueBadge, saver, hasUnsaved, clearUnsaved, homeworkTopics, needsHomework, fileList, linkList, uploadButton } = SAT;
   const STATUSES = ["Active", "New", "Paused", "Done"];
   const S = { students: new Map(), cal: {}, unmatched: [], todos: { items: [], dismissed: [] }, open: {}, loaded: false, qf: { result: "miss" } };
   const view = () => $("#view");
@@ -237,9 +237,18 @@
   function resourcesCard(st) {
     const id = st.id, files = (st.files || []).filter((f) => f.scope !== "session");
     const delFile = (f) => { if (!confirm(`Delete ${f.name}? The student will no longer see it.`)) return; safe(op({ op: "deleteFile", id, fileId: f.id })).then(() => { render(); toast("Deleted"); }); };
+    const links = st.links || [];
+    const delLink = (l) => { if (!confirm(`Remove the link "${l.title}"? The student will no longer see it.`)) return; safe(op({ op: "deleteLink", id, linkId: l.id })).then(() => { render(); toast("Removed"); }); };
+    const addLink = () => {
+      const title = h("input", { type: "text", id: "ln_title", maxlength: "120", placeholder: "e.g. Vocab flashcards" });
+      const url = h("input", { type: "url", id: "ln_url", maxlength: "600", placeholder: "https://" });
+      modal("Add a link", h("div", { style: "display:grid;gap:12px" }, field("Link", url), field("Name", title, "What the student sees")), async () => {
+        await op({ op: "addLink", id, link: { title: title.value, url: url.value } }); render(); toast("Link added");
+      });
+    };
     return h("div", { class: "card" },
-      h("div", { class: "card-h" }, h("h3", { text: "Resources" }), uploadButton("Upload files", { studentId: id, scope: "profile", addRecord: (file) => op({ op: "addFile", id, file }), onDone: () => { if (!hasUnsaved()) render(); } })),
-      h("div", { class: "card-b" }, fileList(files, { studentId: id, onDelete: delFile, empty: "No files yet. Upload practice tests, worksheets or answer keys. The student can see and download them." })));
+      h("div", { class: "card-h" }, h("h3", { text: "Resources" }), h("div", { class: "row", style: "gap:8px" }, h("button", { type: "button", class: "btn sm", text: "Add link", onclick: addLink }), uploadButton("Upload files", { studentId: id, scope: "profile", addRecord: (file) => op({ op: "addFile", id, file }), onDone: () => { if (!hasUnsaved()) render(); } }))),
+      h("div", { class: "card-b", style: "display:grid;gap:10px" }, linkList(links, { onDelete: delLink }), fileList(files, { studentId: id, onDelete: delFile, empty: links.length ? null : "No files or links yet. Upload practice tests or worksheets, or add a link. The student can see them." })));
   }
   function studentSessions(st) {
     const { upcoming, past } = splitSessions(st.sessions || []);

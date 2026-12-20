@@ -10,7 +10,8 @@ async function view(id) {
   const sessions = mergeSessions(p, cal.events, all).filter((x) => !x.cancelled).map((x) => studentSafeSession(x, s.hw));
   const plan = t.plan && t.plan.steps && t.plan.steps.length ? t.plan : null;
   const files = (t.files || []).map(publicFile);
-  return { id, name: s.name, profile: s.profile, scores: s.scores, sessions, plan, files,
+  const links = t.links || [];
+  return { id, name: s.name, profile: s.profile, scores: s.scores, sessions, plan, files, links,
     questions: [...s.questions, ...(t.questions || [])].sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : b.at - a.at)) };
 }
 
