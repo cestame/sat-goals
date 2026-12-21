@@ -328,13 +328,16 @@ export async function applyImports(all, events) {
     let sid = null;
     await updateJSON(P.tutor(pid), blankTutor(""), (t0) => {
       const t = upgradeTutor(t0);
-      const fill = (cur) => { const out = { ...cur }; for (const [k, v] of Object.entries(patch)) if (isBlank(out[k]) || (k === "kind" && !out.kindChosen) || k === "kindChosen") out[k] = v; return out; };
+      const fill = (cur) => { const out = { ...cur }; for (const [k, v] of Object.entries(patch)) if (it.overwrite || isBlank(out[k]) || (k === "kind" && !out.kindChosen) || k === "kindChosen") out[k] = v; return out; };
       if (day) {
         const i = t.sessions.findIndex((x) => x.id === day.id);
         if (i < 0) t.sessions.push(fill({ id: day.id, start: day.start, end: day.end })); else t.sessions[i] = fill(t.sessions[i]);
         sid = day.id;
       } else if (t.sessions.some((x) => x.importKey === it.key)) {
         sid = t.sessions.find((x) => x.importKey === it.key).id;
+      } else if (t.sessions.some((x) => !x.cancelled && x.start && localDate(x.start) === it.date)) {   // a session added earlier that day
+        const i = t.sessions.findIndex((x) => !x.cancelled && x.start && localDate(x.start) === it.date);
+        t.sessions[i] = fill(t.sessions[i]); sid = t.sessions[i].id;
       } else {
         const [y, mo, d] = String(it.date).split("-").map(Number), [hh, mm] = String(it.time || "15:00").split(":").map(Number);
         const start = wallToUtc(y, mo, d, hh, mm, 0, TZ());
@@ -343,6 +346,17 @@ export async function applyImports(all, events) {
       }
       return t;
     });
+    // Files to take off that session (by file name), e.g. when homework is replaced.
+    const drop = new Set((Array.isArray(it.removeFiles) ? it.removeFiles : []).map(String));
+    if (sid && drop.size) {
+      let gone = [];
+      await updateJSON(P.tutor(pid), null, (t) => {
+        if (!t) return undefined;
+        gone = (t.files || []).filter((f) => f.scope === "session" && f.sessionId === sid && drop.has(f.name));
+        return gone.length ? { ...t, files: t.files.filter((f) => !gone.includes(f)) } : undefined;
+      });
+      for (const f of gone) await del(f.pathname).catch(() => {});
+    }
     // Files bundled privately with the app (api/_imports), attached to that session's homework once.
     for (const name of (Array.isArray(it.files) ? it.files : []).map((n) => String(n)).filter((n) => /^[\w.\- ]+\.pdf$/i.test(n))) {
       if (!sid) break;
