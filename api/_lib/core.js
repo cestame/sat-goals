@@ -271,9 +271,14 @@ const DIAGNOSTIC_FROM = Date.parse("2026-11-17T08:00:00Z");
 export function mergeSessions(person, events, people) {
   const recs = new Map((person.tutor.sessions || []).map((r) => [r.id, r]));
   const out = [];
+  const day = (ts) => new Intl.DateTimeFormat("en-CA", { timeZone: process.env.TUTOR_TZ || "America/Los_Angeles" }).format(new Date(ts));
   for (const ev of eventsFor(person, events, people || [person])) {
-    const r = recs.get(ev.id) || {}; recs.delete(ev.id);
-    out.push({ ...r, id: ev.id, start: ev.start, end: ev.end, calendar: true });
+    let r = recs.get(ev.id);
+    if (r) { recs.delete(ev.id); out.push({ ...r, id: ev.id, start: ev.start, end: ev.end, calendar: true }); continue; }
+    // A session that was imported before it reached the calendar: same day → it is this event (keeps its notes, homework and files).
+    const twins = [...recs.values()].filter((x) => x.importKey && x.manual && x.start && !x.cancelled && day(x.start) === day(ev.start));
+    if (twins.length === 1) { r = twins[0]; recs.delete(r.id); out.push({ ...r, start: ev.start, end: ev.end, calendar: true }); continue; }
+    out.push({ id: ev.id, start: ev.start, end: ev.end, calendar: true });
   }
   for (const r of recs.values()) if (r.start) out.push({ ...r, calendar: false });
   out.sort((a, b) => a.start - b.start);
