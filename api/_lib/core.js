@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 // Shared server helpers: responses, sessions, private storage, roster, names.
 import crypto from "node:crypto";
 import { get, head, put, list, del, BlobPreconditionFailedError, BlobNotFoundError } from "@vercel/blob";
@@ -324,19 +325,35 @@ export async function applyImports(all, events) {
     const person = all.find((p) => p.id === pid);
     const day = mergeSessions(person, events, all).find((x) => !x.cancelled && localDate(x.start) === it.date);
     const patch = cleanSessionPatch(it.patch || {});
+    let sid = null;
     await updateJSON(P.tutor(pid), blankTutor(""), (t0) => {
       const t = upgradeTutor(t0);
       const fill = (cur) => { const out = { ...cur }; for (const [k, v] of Object.entries(patch)) if (isBlank(out[k]) || (k === "kind" && !out.kindChosen) || k === "kindChosen") out[k] = v; return out; };
       if (day) {
         const i = t.sessions.findIndex((x) => x.id === day.id);
         if (i < 0) t.sessions.push(fill({ id: day.id, start: day.start, end: day.end })); else t.sessions[i] = fill(t.sessions[i]);
-      } else if (!t.sessions.some((x) => x.importKey === it.key)) {
+        sid = day.id;
+      } else if (t.sessions.some((x) => x.importKey === it.key)) {
+        sid = t.sessions.find((x) => x.importKey === it.key).id;
+      } else {
         const [y, mo, d] = String(it.date).split("-").map(Number), [hh, mm] = String(it.time || "15:00").split(":").map(Number);
         const start = wallToUtc(y, mo, d, hh, mm, 0, TZ());
-        t.sessions.push({ id: "m" + newId(), start, end: start + (Number(it.mins) || 60) * 60e3, manual: true, importKey: it.key, ...patch });
+        sid = "m" + newId();
+        t.sessions.push({ id: sid, start, end: start + (Number(it.mins) || 60) * 60e3, manual: true, importKey: it.key, ...patch });
       }
       return t;
     });
+    // Files bundled privately with the app (api/_imports), attached to that session's homework once.
+    for (const name of (Array.isArray(it.files) ? it.files : []).map((n) => String(n)).filter((n) => /^[\w.\- ]+\.pdf$/i.test(n))) {
+      if (!sid) break;
+      try {
+        const buf = await readFile(new URL(`../_imports/${name}`, import.meta.url));
+        const pathname = `students/${pid}/files/${newId()}-${name.replace(/\s+/g, "_")}`;
+        await put(pathname, buf, { access: "private", contentType: "application/pdf", addRandomSuffix: false });
+        const rec = { id: newId(), pathname, name, size: buf.length, type: "application/pdf", scope: "session", sessionId: sid, at: now(), importKey: it.key + ":" + name };
+        await updateJSON(P.tutor(pid), null, (t) => (t ? (t.files || []).some((f) => f.importKey === rec.importKey) ? undefined : { ...t, files: [...(t.files || []), rec].slice(-500) } : undefined));
+      } catch (e) { console.error("import file failed", name, e && e.message); }
+    }
     applied.push(it.key);
   }
   if (applied.length) await updateJSON(P.imports, { keys: [] }, (d) => ({ keys: [...new Set([...((d && d.keys) || []), ...applied])] }));
