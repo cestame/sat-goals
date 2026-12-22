@@ -316,6 +316,13 @@ export async function applyImports(all, events) {
       await updateJSON(P.tutor(pid), null, (t) => (t ? (t.links || []).some((x) => x.url === ln.url) ? undefined : { ...t, links: [...(t.links || []), ln].slice(-200) } : undefined));
       applied.push(it.key); continue;
     }
+    if (it.planStep) {   // change one step of the course plan, found by its title; every other step (and its done mark) stays
+      await updateJSON(P.tutor(pid), null, (t) => {
+        const steps = t && t.plan && t.plan.steps; if (!steps || !steps.some((x) => x.title === it.planStep.title)) return undefined;
+        return { ...t, plan: { ...t.plan, steps: steps.map((x) => (x.title === it.planStep.title ? { ...x, focus: str(it.planStep.focus, 500) } : x)) } };
+      });
+      applied.push(it.key); continue;
+    }
     if (it.plan || it.profile) {   // a course plan (replaces) and/or empty profile fields (test date, target)
       if (it.plan) await updateJSON(P.tutor(pid), null, (t) => (t ? { ...t, plan: cleanPlan(it.plan) } : undefined));
       if (it.profile) await updateJSON(P.student(pid), null, (s) => {
