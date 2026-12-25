@@ -2,14 +2,35 @@
   "use strict";
   const { $, h, api, modal, fmtDate } = SAT;
   const root = $("#root"), qs = new URLSearchParams(location.search);
-  const testId = qs.get("id") || "", student = qs.get("student"), preview = qs.has("preview");
-  const L = "ABCD", home = preview || student ? "/tutor" : "/student";
-  let D = null, i = 0, offset = 0, elimOn = false, hidden = false, pop = false, tick = null, saveT = null, warned = false, shownAt = 0, saving = Promise.resolve(), online = true, ending = false, showAns = false;
+  const testId = qs.get("id") || "", student = qs.get("student"), TRY = qs.has("preview");
+  const L = "ABCD", home = TRY || student ? "/tutor" : "/student";
+  let D = null, i = 0, offset = 0, elimOn = false, hidden = false, pop = false, tick = null, saveT = null, warned = false, shownAt = 0, saving = Promise.resolve(), online = true, ending = false, showAns = false, look = false, full = null;
   const out = {};   // crossed-out choices, this browser only
   const modOf = (k) => (D.mods || []).find((m) => k >= m.from && k < m.from + m.count);
   const numOf = (k) => k - (modOf(k)?.from || 0) + 1;
   const heading = () => (D.mods ? `${modOf(i).title}` : D.test.mods[D.mod].title);
-  const call = (op, extra) => api("/api/student", { body: { op, testId, ...extra } });
+  const call = (op, extra) => (TRY ? tryout(op, extra || {}) : api("/api/student", { body: { op, testId, ...extra } }));
+  // The tutor's own run-through: same steps as a student's, kept in this page only.
+  let T = null;
+  async function tryout(op, b) {
+    const t = full.test, now = Date.now(), base = { name: "Tutor preview: nothing is saved", test: t };
+    const m = () => t.mods[T.mod];
+    if (op === "testStart") {
+      if (!T) T = { mod: 0, used: 0, answers: full.questions.map(() => ""), secs: full.questions.map(() => 0), flags: [] };
+      if (!T.endsAt) { T.at = now; T.endsAt = now + m().minutes * 60e3; }
+    }
+    if (!T) return { ...base, status: "new" };
+    if ((op === "testSave" || op === "testSubmit") && b.mod === T.mod && T.endsAt) {
+      const { from, count } = m();
+      b.answers.forEach((x, k) => { T.answers[from + k] = x; }); b.secs.forEach((x, k) => { T.secs[from + k] = x; });
+      T.flags = [...T.flags.filter((k) => k < from || k >= from + count), ...b.flags.map((k) => k + from)];
+      if (op === "testSubmit") { T.used += Math.min(now, T.endsAt) - T.at; T.endsAt = null; if (T.mod < t.mods.length - 1) T.mod++; else T.done = true; }
+    }
+    if (T.done) return { ...base, status: "done", questions: full.questions, attempt: { answers: T.answers, secs: T.secs, flags: T.flags, used: T.used }, score: full.questions.filter((q, k) => q.ans === T.answers[k]).length };
+    if (!T.endsAt) return { ...base, status: "between", mod: T.mod };
+    const { from, count } = m(), cut = (x) => x.slice(from, from + count);
+    return { ...base, status: "going", now, mod: T.mod, questions: cut(full.questions).map(({ ans, why, skill, ...q }) => q), attempt: { answers: cut(T.answers), secs: cut(T.secs), flags: T.flags.filter((k) => k >= from && k < from + count).map((k) => k - from), endsAt: T.endsAt } };
+  }
   const A = () => D.attempt;
   const flagSvg = () => { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("viewBox", "0 0 16 18"); s.setAttribute("aria-hidden", "true"); const p = document.createElementNS("http://www.w3.org/2000/svg", "path"); p.setAttribute("d", "M2 1.5h12v15l-6-4.6-6 4.6z"); s.append(p); return s; };
   const mmss = (ms) => { const s = Math.max(0, Math.ceil(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
@@ -60,13 +81,13 @@
   function topBar(review) {
     return h("header", { class: "t-top" },
       h("div", { style: "display:grid;gap:2px" }, h("h1", { text: review ? D.test.title : `${D.test.title.split(":").pop().trim()}: ${heading()}` }), review ? null : h("button", { type: "button", class: "t-link", text: "Directions", onclick: directions })),
-      review ? h("div", { class: "t-clock" }, h("b", { text: preview ? "Preview" : "Review" })) : h("div", { class: "t-clock", id: "clock" }, h("b", { role: "timer", text: "" }), left() > 300e3 ? h("button", { type: "button", class: "t-pill", text: hidden ? "Show" : "Hide", onclick: () => { hidden = !hidden; top(); } }) : null),
-      h("div", { class: "t-right" }, review ? h("div", { style: "display:grid;gap:4px;justify-items:end" }, preview ? h("button", { type: "button", class: "t-pill", "aria-pressed": String(showAns), text: showAns ? "Hide answers" : "Show answers", onclick: () => { showAns = !showAns; question(true); } }) : null, h("a", { href: home, text: "Back to the site" })) : h("span", { id: "stat", role: "status" })));
+      review ? h("div", { class: "t-clock" }, h("b", { text: look ? "Answers" : "Review" })) : h("div", { class: "t-clock", id: "clock" }, h("b", { role: "timer", text: "" }), left() > 300e3 ? h("button", { type: "button", class: "t-pill", text: hidden ? "Show" : "Hide", onclick: () => { hidden = !hidden; top(); } }) : null),
+      h("div", { class: "t-right" }, review ? h("div", { style: "display:grid;gap:4px;justify-items:end" }, look ? h("button", { type: "button", class: "t-pill", "aria-pressed": String(showAns), text: showAns ? "Hide answers" : "Show answers", onclick: () => { showAns = !showAns; question(true); } }) : null, h("a", { href: home, text: "Back to the site" })) : h("span", { id: "stat", role: "status" })));
   }
   function grid(onPick, review) {
     const cell = (q, k) => {
-      const a = A()?.answers[k], res = review ? (preview ? "" : !a ? " none" : a === q.ans ? " ok" : " bad") : a ? " set" : "";
-      const say = review ? (preview ? "" : !a ? ", blank" : a === q.ans ? ", correct" : ", incorrect") : a ? ", answered" : ", not answered";
+      const a = A()?.answers[k], res = review ? (look ? "" : !a ? " none" : a === q.ans ? " ok" : " bad") : a ? " set" : "";
+      const say = review ? (look ? "" : !a ? ", blank" : a === q.ans ? ", correct" : ", incorrect") : a ? ", answered" : ", not answered";
       return h("button", { type: "button", class: "t-cell" + res + (k === i && pop ? " cur" : "") + (A()?.flags?.includes(k) ? " flag" : ""), "aria-label": `${D.mods ? modOf(k).title + ", " : ""}Question ${numOf(k)}${say}${A()?.flags?.includes(k) ? ", marked for review" : ""}`, text: String(numOf(k)), onclick: () => onPick(k) });
     };
     const cells = D.questions.map(cell);
@@ -76,37 +97,37 @@
 
   /* ---------- question screen ---------- */
   function question(review) {
-    const q = D.questions[i], a = A()?.answers[i] || "", n = D.questions.length, full = D.test.mode === "full", key = review && (!preview || showAns), of = D.mods ? modOf(i).count : n;
+    const q = D.questions[i], a = A()?.answers[i] || "", n = D.questions.length, full = D.test.mode === "full", key = review && (!look || showAns), of = D.mods ? modOf(i).count : n;
     if (!review && !shownAt) shownAt = Date.now();
     const flagged = A()?.flags?.includes(i);
     const set = (v) => { A().answers[i] = A().answers[i] === v ? "" : v; if (out[i]) out[i].delete(v); soon(); question(); $(`[data-l="${v}"]`)?.focus(); };
     const cross = (v) => { (out[i] ||= new Set()).has(v) ? out[i].delete(v) : out[i].add(v); if (out[i].has(v) && A().answers[i] === v) { A().answers[i] = ""; soon(); } question(); };
     const rows = [...L].map((l, k) => {
-      const isOut = !review && out[i]?.has(l), good = key && l === q.ans, bad = review && !preview && a === l && l !== q.ans;
+      const isOut = !review && out[i]?.has(l), good = key && l === q.ans, bad = review && !look && a === l && l !== q.ans;
       return h("div", { class: "t-row" },
         h("button", { type: "button", role: "radio", "data-l": l, "aria-checked": String(!review && a === l), disabled: !!review, class: "t-ch" + (isOut ? " out" : "") + (good ? " ok" : bad ? " bad" : ""), onclick: () => set(l) },
-          h("span", { class: "lt", text: l }), h("span", { class: "tx", text: full ? q.ch[k] : "Choice " + l }), good || bad ? h("span", { class: "say", text: preview ? "Correct answer" : good ? (a === l ? "Your answer · Correct" : "Correct answer") : "Your answer" }) : null),
+          h("span", { class: "lt", text: l }), h("span", { class: "tx", text: full ? q.ch[k] : "Choice " + l }), good || bad ? h("span", { class: "say", text: look ? "Correct answer" : good ? (a === l ? "Your answer · Correct" : "Correct answer") : "Your answer" }) : null),
         !review && elimOn ? h("button", { type: "button", class: "t-x" + (isOut ? " un" : ""), "aria-label": `${isOut ? "Bring back" : "Cross out"} choice ${l}`, text: isOut ? "Undo" : l, onclick: () => cross(l) }) : null);
     });
     const secs = Math.round(A()?.secs?.[i] || 0);
     const right = h("section", { class: "t-pane", "aria-label": `Question ${i + 1}` },
       h("div", { class: "t-bar" }, h("span", { class: "t-num", text: String(numOf(i)) }),
-        review ? h("span", { class: "small", text: [D.mods && D.mods.length > 1 ? heading() : "", q.skill, !preview && secs ? `${mmss(secs * 1000)} spent` : "", flagged ? "Marked" : ""].filter(Boolean).join(" · ") })
+        review ? h("span", { class: "small", text: [D.mods && D.mods.length > 1 ? heading() : "", q.skill, !look && secs ? `${mmss(secs * 1000)} spent` : "", flagged ? "Marked" : ""].filter(Boolean).join(" · ") })
           : h("button", { type: "button", class: "t-mark", "aria-pressed": String(!!flagged), onclick: () => { const f = A().flags; A().flags = flagged ? f.filter((x) => x !== i) : [...f, i]; soon(); question(); } }, flagSvg(), "Mark for Review"),
         review ? null : h("button", { type: "button", class: "t-elim", "aria-pressed": String(elimOn), "aria-label": "Cross out answer choices", title: "Cross out answer choices", text: "ABC", onclick: () => { elimOn = !elimOn; question(); } })),
       full ? h("p", { class: "t-ask", text: q.ask }) : h("p", { class: "t-ask", text: review ? "Look back at this question in your copy of the test." : `Read question ${numOf(i)} of ${heading()} in your copy of the test.` }),
       h("div", { role: "radiogroup", "aria-label": "Answer choices" }, rows),
-      review && !preview && !a ? h("p", { class: "t-off", text: "You left this one blank." }) : null,
+      review && !look && !a ? h("p", { class: "t-off", text: "You left this one blank." }) : null,
       key && q.why ? h("div", { class: "t-why" }, h("b", { text: "Why " + q.ans + ": " }), q.why) : null);
     const last = i === n - 1;
     const popEl = pop ? h("div", { class: "t-pop", role: "dialog", "aria-label": "All questions" }, D.mods && D.mods.length > 1 ? null : h("h2", { text: heading() }), review ? null : h("div", { class: "t-key" }, h("span", { text: "Solid = answered" }), h("span", { text: "Dashed = not answered" }), h("span", { text: "Red flag = for review" })), grid((k) => go(k, review), review),
-      h("div", { class: "t-mid", style: "margin-top:18px" }, h("button", { type: "button", class: "t-btn alt", text: review ? "Go to Results" : "Go to Review Page", onclick: () => { pop = false; review ? summary() : check(); } }))) : null;
+      h("div", { class: "t-mid", style: "margin-top:18px" }, h("button", { type: "button", class: "t-btn alt", text: review ? (look ? "All questions" : "Go to Results") : "Go to Review Page", onclick: () => { pop = false; review ? summary() : check(); } }))) : null;
     root.replaceChildren(h("div", { class: "t-app" }, topBar(review),
       h("main", { class: "t-main" + (full ? "" : " one") }, full ? h("section", { class: "t-pane", "aria-label": "Passage" }, passage(q.passage)) : null, right),
       h("footer", { class: "t-bot" }, h("span", { class: "t-who", text: D.name || "" }),
         h("button", { type: "button", class: "t-nav", "aria-expanded": String(pop), text: `Question ${numOf(i)} of ${of} ${pop ? "▾" : "▴"}`, onclick: () => { pop = !pop; question(review); } }),
         h("div", { class: "t-go" }, i ? h("button", { type: "button", class: "t-btn", text: "Back", onclick: () => go(i - 1, review) }) : null,
-          h("button", { type: "button", class: "t-btn", text: last && review ? (preview ? "Done" : "Results") : "Next", onclick: () => (last ? (review ? summary() : check()) : go(i + 1, review)) })), popEl)));
+          h("button", { type: "button", class: "t-btn", text: last && review ? (look ? "Done" : "Results") : "Next", onclick: () => (last ? (review ? summary() : check()) : go(i + 1, review)) })), popEl)));
     if (!review) { paint2(); status(); }
   }
 
@@ -127,13 +148,13 @@
 
   /* ---------- results ---------- */
   function summary() {
-    if (preview) { root.replaceChildren(h("div", { class: "t-app" }, topBar(true), h("main", { class: "t-page" }, h("div", { class: "t-sum" }, h("h1", { text: D.test.title }), h("p", { style: "text-align:center", text: D.test.about }), h("div", { class: "t-box" }, grid((k) => { i = k; question(true); }, true)))), h("span"))); return; }
+    if (look) { root.replaceChildren(h("div", { class: "t-app" }, topBar(true), h("main", { class: "t-page" }, h("div", { class: "t-sum" }, h("h1", { text: D.test.title }), h("p", { style: "text-align:center", text: D.test.about }), h("div", { class: "t-box" }, grid((k) => { i = k; question(true); }, true)))), h("span"))); return; }
     const n = D.questions.length, by = new Map();
     D.questions.forEach((q, k) => { const r = by.get(q.skill) || [0, 0]; r[1]++; if (A().answers[k] === q.ans) r[0]++; by.set(q.skill, r); });
     const used = A().used, multi = D.mods.length > 1;
     const firstMiss = D.questions.findIndex((q, k) => A().answers[k] !== q.ans);
     root.replaceChildren(h("div", { class: "t-app" }, topBar(true), h("main", { class: "t-page" }, h("div", { class: "t-sum" },
-      h("h1", { text: student ? `${D.name}’s results` : "Your results" }),
+      h("h1", { text: student ? `${D.name}’s results` : TRY ? "Preview results" : "Your results" }),
       h("div", { class: "t-box" }, h("div", { class: "t-score" }, `${D.score} of ${n}`, multi ? h("small", { text: D.mods.map((m) => `${m.title}: ${D.questions.slice(m.from, m.from + m.count).filter((q, k) => A().answers[m.from + k] === q.ans).length} of ${m.count}`).join(" · ") }) : null, h("small", { text: `${mmss(used)} of ${D.test.minutes}:00 used` }))),
       h("div", { class: "t-box" }, h("h2", { text: "Questions" }), h("div", { class: "t-key" }, h("span", { text: "Green = right" }), h("span", { text: "Red = wrong" }), h("span", { text: "Red outline = blank" })), grid((k) => { i = k; question(true); }, true)),
       h("div", { class: "t-box" }, h("h2", { text: "By skill" }), h("div", { class: "t-sk" }, [...by].sort((a, b) => a[1][0] / a[1][1] - b[1][0] / b[1][1]).map(([k, r]) => h("div", {}, h("span", { text: k }), h("b", { text: `${r[0]} of ${r[1]}` }))))),
@@ -149,7 +170,7 @@
   function card(title, body, label) {
     const err = h("p", { class: "t-off", role: "alert" });
     const btn = h("button", { type: "button", class: "t-btn", text: label, onclick: async () => { btn.disabled = true; try { begin(await call("testStart")); } catch (e) { err.textContent = e.message; btn.disabled = false; } } });
-    root.replaceChildren(h("main", { class: "t-page", style: "height:100%" }, h("div", { class: "t-check" }, h("h1", { text: title }), h("div", { class: "t-box" }, body), err, h("div", { class: "t-mid" }, h("a", { class: "t-btn alt", href: home, text: "Not now" }), btn))));
+    root.replaceChildren(h("main", { class: "t-page", style: "height:100%" }, h("div", { class: "t-check" }, h("h1", { text: title }), h("div", { class: "t-box" }, body), err, h("div", { class: "t-mid" }, h("a", { class: "t-btn alt", href: home, text: "Not now" }), TRY ? h("button", { type: "button", class: "t-btn alt", text: "See answers", onclick: () => { D = { status: "look", test: full.test, questions: full.questions, mods: full.test.mods }; look = true; showAns = true; i = 0; question(true); } }) : null, btn), TRY ? h("p", { class: "small", style: "text-align:center", text: "You’re previewing this as the tutor. It works like it does for a student, but nothing is saved." }) : null)));
   }
   function startScreen(r) {
     D = r; const t = r.test, m = t.mods;
@@ -168,7 +189,7 @@
   addEventListener("keydown", (e) => { if (e.key === "Escape" && pop) { pop = false; question(D.status !== "going"); } });
   (async () => {
     try {
-      if (preview) { D = await api("/api/tutor", { body: { op: "testPreview", testId } }); D.mods = D.test.mods; showAns = D.test.mode === "sheet"; document.title = "Preview · " + D.test.title; return question(true); }
+      if (TRY) { full = await api("/api/tutor", { body: { op: "testPreview", testId } }); document.title = "Preview · " + full.test.title; return route(await call("testInfo")); }
       if (student) { return finish(await api("/api/tutor", { body: { op: "testResult", id: student, testId } })); }
       const r = await call("testInfo"); document.title = r.test.title;
       route(r);
