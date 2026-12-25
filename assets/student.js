@@ -22,6 +22,17 @@
       h("span", { class: "row", style: "gap:6px;justify-content:flex-end;grid-row:span 2" }, right),
       h("span", { class: "sub", text: (rel ? rel + " · " : "") + sessionSub(s) }));
   }
+  function testRow(t) {
+    const st = t.status === "done" ? h("span", { class: "badge good", text: `${t.score} of ${t.count} correct` }) : t.status === "going" ? h("span", { class: "badge accent", text: "In progress" }) : dueBadge(t.due, false);
+    return h("div", { class: "srow", style: "grid-template-columns:minmax(0,1fr) auto" }, h("div", { style: "min-width:0;display:grid;gap:5px;justify-items:start" }, h("div", { style: "font-weight:700", text: t.title }), h("div", { class: "small muted", text: `${t.count} questions · ${t.minutes} minutes, timed` }), st),
+      h("a", { class: "btn sm" + (t.status === "done" ? "" : " primary"), href: "/test?id=" + encodeURIComponent(t.id), text: t.status === "done" ? "See results" : t.status === "going" ? "Continue" : "Open test" }));
+  }
+  function renderTests() {
+    const list = me.tests || [], open = list.filter((t) => t.status !== "done"), done = list.filter((t) => t.status === "done");
+    view().replaceChildren(h("div", { class: "page-head" }, h("div", { class: "grow" }, h("h1", { text: "Practice tests" }), h("p", { class: "muted", text: "Timed like the real test. Set aside the full time before you start." }))),
+      h("div", { class: "card" }, h("div", { class: "card-h" }, h("h3", { text: "To do" })), h("div", { class: "list" }, open.length ? open.map(testRow) : [emptyCard("No tests to take right now.")])),
+      done.length ? h("div", { class: "card" }, h("div", { class: "card-h" }, h("h3", { text: "Finished" })), h("div", { class: "list" }, done.map(testRow))) : null);
+  }
   function emptyCard(text) { return h("div", { class: "empty", text }); }
 
   /* ---------- dashboard ---------- */
@@ -74,9 +85,11 @@
       h("div", { class: "card-b", style: "display:grid;gap:10px" }, linkList(resLinks), fileList(resFiles, { studentId: me.id }))) : null;
     const hwCard = homeworkCard(me.sessions, { files: me.files || [], studentId: me.id, isDone: (x) => x.hwDone, href: (x) => "#session/" + encodeURIComponent(x.id), emptyText: "No homework right now. Nice!",
       onToggle: async (x, done) => { try { await act({ op: "homework", sessionId: x.id, done }); render(); toast(done ? "Nice work!" : "Marked not done"); } catch (e) { toast(e.message); } } });
+    const hwTests = (me.tests || []).filter((t) => t.status !== "done");
+    const testHw = hwTests.length ? h("div", { class: "card" }, h("div", { class: "card-h" }, h("h3", { text: "Homework: practice test" }), h("a", { href: "#tests", class: "small", text: "All tests" })), h("div", { class: "list" }, hwTests.map(testRow))) : null;
     view().replaceChildren(
       h("div", { class: "page-head" }, h("div", { class: "grow" }, h("span", { class: "eyebrow", text: new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" }) }), h("h1", { text: `Welcome back, ${me.name.split(" ")[0]}` }))),
-      h("div", { class: "cols" }, h("div", { class: "stack" }, hero, hwCard, upcomingCard, pastCard, qCard), h("div", { class: "stack" }, testCard, planCard, resCard, scoresCard, goals)));
+      h("div", { class: "cols" }, h("div", { class: "stack" }, hero, testHw, hwCard, upcomingCard, pastCard, qCard), h("div", { class: "stack" }, testCard, planCard, resCard, scoresCard, goals)));
   }
   function openTestModal() {
     const p = me.profile || {};
@@ -154,9 +167,11 @@
     const hash = decodeURIComponent(location.hash.slice(1) || "home");
     const [v, arg] = hash.split("/");
     document.querySelectorAll(".appbar nav a").forEach((a) => a.toggleAttribute("aria-current", a.dataset.v === (v === "session" ? "sessions" : v)) && a.setAttribute("aria-current", "page"));
+    $("#navTests").hidden = !(me.tests || []).length;
     if (v === "session") renderSession(hash.slice(8));
     else if (v === "sessions") renderSessions();
     else if (v === "questions") renderQuestions();
+    else if (v === "tests") renderTests();
     else renderHome();
   }
   window.addEventListener("hashchange", () => { render(); window.scrollTo(0, 0); });

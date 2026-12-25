@@ -2,6 +2,7 @@
 import { handler, readBody, ok, fail, requireTutor, ensureSeed, loadAll, loadStudent, readJSON, writeJSON, updateJSON, removePrefix,
   P, blankStudent, blankTutor, newId, str, norm, cleanProfile, cleanQuestion, cleanScore, cleanSessionPatch, cleanPlan, cleanLink,
   calendarEvents, mergeSessions, eventOwner, applyImports, ignoredNames, upgradeStudent, upgradeTutor, cleanFileRecord, publicFile, head, del } from "./_lib/core.js";
+import { getTest, testMeta, questionsFor, reserve, assignedTests, isDone, resultFor } from "./_lib/tests.js";
 
 const STATUSES = ["New", "Active", "Paused", "Done"];
 const view = (p, events, people) => ({
@@ -11,6 +12,7 @@ const view = (p, events, people) => ({
   sessions: mergeSessions(p, events, people),
   files: (p.tutor.files || []).map(publicFile),
   links: p.tutor.links || [],
+  tests: assignedTests(p.tutor, p.student, Date.now()),
 });
 
 export default handler(async (req, res) => {
@@ -23,7 +25,7 @@ export default handler(async (req, res) => {
     const ignored = await ignoredNames();
     const unmatched = cal.events.filter((e) => e.prefixed && !eventOwner(e.name, all) && !ignored.includes(norm(e.name)) && e.end > Date.now() - 14 * 86400e3);
     const todos = (await readJSON(P.todos, { items: [], dismissed: [] })).data || { items: [], dismissed: [] };
-    return ok(res, { students: all.map((p) => view(p, cal.events, all)), unmatched, todos,
+    return ok(res, { students: all.map((p) => view(p, cal.events, all)), unmatched, todos, reserve: reserve(),
       calendar: { configured: cal.configured, at: cal.at || null, error: cal.error || null } });
   }
   if (req.method !== "POST") return fail(res, 405, "Use POST");
@@ -51,6 +53,7 @@ export default handler(async (req, res) => {
     });
     return ok(res, { todos: d || (await readJSON(P.todos, { items: [], dismissed: [] })).data });
   }
+  if (b.op === "testPreview") { const t = getTest(str(b.testId, 60)); return t ? ok(res, { test: testMeta(t), questions: questionsFor(t, true) }) : fail(res, 404, "Test not found"); }
   if (b.op === "addStudent") {
     const name = str(b.name, 80).trim(); if (!name) return fail(res, 400, "Add a name.");
     const nid = newId();
@@ -106,6 +109,18 @@ export default handler(async (req, res) => {
       rec.size = meta.size || rec.size;
       await tutorUpdate((t) => { t.files = [...(t.files || []), rec].slice(-500); return t; });
       return back(id);
+    }
+    case "assignTest": {
+      const t = getTest(str(b.testId, 60)); if (!t) return fail(res, 404, "Test not found");
+      const due = /^\d{4}-\d{2}-\d{2}$/.test(b.due || "") ? b.due : "";
+      await tutorUpdate((x) => { const cur = x.tests || []; x.tests = cur.some((r) => r.testId === t.id) ? cur.map((r) => (r.testId === t.id ? { ...r, due } : r)) : [...cur, { testId: t.id, due, at: Date.now() }]; return x; });
+      return back(id);
+    }
+    case "unassignTest": await tutorUpdate((x) => { x.tests = (x.tests || []).filter((r) => r.testId !== str(b.testId, 60)); return x; }); return back(id);
+    case "resetTest": await studentUpdate((s) => { const tests = { ...(s.tests || {}) }; delete tests[str(b.testId, 60)]; return { ...s, tests }; }); return back(id);
+    case "testResult": {
+      const t = getTest(str(b.testId, 60)), s = (await readJSON(P.student(id))).data, a = t && (s.tests || {})[t.id];
+      return a && isDone(a, Date.now()) ? ok(res, { status: "done", name: s.name, ...resultFor(t, a) }) : fail(res, 404, "No finished attempt yet.");
     }
     case "addLink": { const ln = cleanLink(b.link || {}); await tutorUpdate((t) => { t.links = [...(t.links || []), ln].slice(-200); return t; }); return back(id); }
     case "deleteLink": { const lid = str(b.linkId, 40); await tutorUpdate((t) => { t.links = (t.links || []).filter((x) => x.id !== lid); return t; }); return back(id); }

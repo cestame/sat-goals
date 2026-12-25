@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import crypto from "node:crypto";
 import { get, head, put, list, del, BlobPreconditionFailedError, BlobNotFoundError } from "@vercel/blob";
 import { parseICS, wallToUtc } from "./ics.js";
+import { getTest } from "./tests.js";
 
 /* ---------- responses ---------- */
 export function send(res, status, body) {
@@ -297,8 +298,9 @@ const localDate = (ts) => new Intl.DateTimeFormat("en-CA", { timeZone: TZ(), yea
 const isBlank = (v) => v == null || v === "" || (typeof v === "string" && !v.trim());
 /** Applies each import once: fills empty fields on the student's session that day, or adds the session if it isn't on the calendar. */
 export async function applyImports(all, events) {
-  let list; try { list = JSON.parse(process.env.SESSION_IMPORTS || "[]"); } catch { return false; }
-  if (!Array.isArray(list) || !list.length) return false;
+  const parse = (v) => { try { const x = JSON.parse(v || "[]"); return Array.isArray(x) ? x : []; } catch { return []; } };
+  const list = [...parse(process.env.SESSION_IMPORTS), ...parse(process.env.SESSION_IMPORTS_2)];
+  if (!list.length) return false;
   const { data } = await readJSON(P.imports, { keys: [] });
   const done = new Set((data && data.keys) || []);
   const todo = list.filter((x) => x && x.key && !done.has(x.key));
@@ -309,6 +311,12 @@ export async function applyImports(all, events) {
     if (it.score) {   // a score report: added to the student's scores once
       let sc; try { sc = cleanScore({ ...it.score, importKey: it.key }); } catch { continue; }
       await updateJSON(P.student(pid), null, (s) => (s ? (s.scores || []).some((x) => x.importKey === it.key) ? undefined : { ...s, scores: [...(s.scores || []), { ...sc, by: "tutor" }].slice(-100) } : undefined));
+      applied.push(it.key); continue;
+    }
+    if (it.assignTest) {   // assign a practice test from the reserve, once
+      if (!getTest(it.assignTest.testId)) continue;
+      const rec = { testId: it.assignTest.testId, due: date(it.assignTest.due) || "", at: now() };
+      await updateJSON(P.tutor(pid), null, (t) => (t ? (t.tests || []).some((x) => x.testId === rec.testId) ? undefined : { ...t, tests: [...(t.tests || []), rec] } : undefined));
       applied.push(it.key); continue;
     }
     if (it.link) {   // a shared link, added once (skipped if that URL is already there)

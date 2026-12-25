@@ -12,7 +12,7 @@
   /* ---------- server ---------- */
   async function load(refresh) {
     const r = await api("/api/tutor" + (refresh ? "?refresh=1" : ""));
-    S.students = new Map(r.students.map((v) => [v.id, shape(v)])); S.cal = r.calendar || {}; S.unmatched = r.unmatched || []; S.todos = r.todos || { items: [], dismissed: [] }; S.loaded = true; S.at = Date.now();
+    S.students = new Map(r.students.map((v) => [v.id, shape(v)])); S.cal = r.calendar || {}; S.unmatched = r.unmatched || []; S.reserve = r.reserve || []; S.todos = r.todos || { items: [], dismissed: [] }; S.loaded = true; S.at = Date.now();
   }
   async function op(body) { const r = await api("/api/tutor", { body }); if (r.student) S.students.set(r.student.id, shape(r.student)); return r; }
   const safe = (p) => p.catch((e) => { toast(e.message); throw e; });
@@ -59,6 +59,7 @@
         n ? h("span", { class: "x", text: fmtShort(n.start).split(",")[0] }) : null);
     }));
     $("#navHome").setAttribute("aria-current", !location.hash || location.hash === "#home" ? "page" : "false");
+    $("#navTests").setAttribute("aria-current", location.hash === "#tests" ? "page" : "false");
   }
 
   /* ---------- overview ---------- */
@@ -228,7 +229,7 @@
           h("div", { class: "list" }, past.length ? past.slice(0, 5).map((s) => sessionRow(st, s)) : [h("div", { class: "empty", text: "No past sessions yet." })])),
         h("div", { class: "card" }, h("div", { class: "card-h" }, h("h3", { text: "Weakest skills" }), h("a", { class: "small", href: `#student/${id}/questions`, text: "Question log" })), h("div", { class: "card-b" }, skillBars(st.allQuestions, 6)))),
       h("div", { class: "stack" },
-        resourcesCard(st),
+        studentTestsCard(st), resourcesCard(st),
         goalsCard((p.goals || []).map((g) => ({ ...g })), (goals) => safe(op({ op: "profile", id, profile: { goals } })), { id: "tg_new", title: "Goals", badge: "Student can edit too", empty: "No goals yet." }),
         h("div", { class: "card" }, h("div", { class: "card-h" }, h("h3", { text: "Scores" }), h("button", { type: "button", class: "btn sm", text: "Add score", onclick: () => openScoreModal(async (score) => { await op({ op: "addScore", id, score }); render(); toast("Score added"); }) })),
           h("div", { class: "card-b" }, chart, scoreList(st.scores || [], { canDelete: () => true, onDelete: (s) => safe(op({ op: "deleteScore", id, scoreId: s.id })).then(render) }), SAT.domainBars(SAT.latestBreakdown(st.scores)))),
@@ -424,6 +425,32 @@
   function scrollToHw() { if (location.hash.endsWith("#hw")) setTimeout(() => { const c = $("#hwcard"); if (c) { c.scrollIntoView({ behavior: "smooth", block: "center" }); $("#se_homework")?.focus(); } }, 50); }
   function renderSessionKeep() { const y = window.scrollY; render(); window.scrollTo(0, y); }
 
+  /* ---------- practice tests (the reserve) ---------- */
+  function testActions(st, t) {
+    const id = st.id, testId = t.id;
+    return [t.status === "done" ? h("a", { class: "btn sm primary", href: `/test?id=${encodeURIComponent(testId)}&student=${encodeURIComponent(id)}`, text: "See results" }) : null,
+      t.status !== "new" ? h("button", { type: "button", class: "btn sm", text: "Allow retake", onclick: () => { if (confirm(`Clear ${st.name}'s attempt so the test can be taken again? The answers and score will be deleted.`)) safe(op({ op: "resetTest", id, testId })).then(() => { render(); toast("Ready to take again"); }); } }) : null,
+      h("button", { type: "button", class: "btn sm ghost", text: "Unassign", onclick: () => { if (confirm(`Take this test off ${st.name}'s page?`)) safe(op({ op: "unassignTest", id, testId })).then(() => { render(); toast("Unassigned"); }); } })];
+  }
+  const testState = (t) => (t.status === "done" ? h("span", { class: "badge good", text: `${t.score} of ${t.count} correct` }) : t.status === "going" ? h("span", { class: "badge accent", text: "In progress" }) : dueBadge(t.due, false));
+  function renderTests() {
+    view().replaceChildren(h("div", { class: "page-head" }, h("div", { class: "grow" }, h("h1", { text: "Practice tests" }), h("p", { class: "muted", text: "Your reserve. Students only see the tests you assign." }))),
+      ...(S.reserve || []).map((t) => {
+        const has = all().map((st) => ({ st, a: (st.tests || []).find((x) => x.id === t.id) })).filter((x) => x.a);
+        const free = all().filter((st) => st.status !== "Done" && !has.some((x) => x.st.id === st.id)).sort((a, b) => a.name.localeCompare(b.name));
+        const who = h("select", { id: "as_" + t.id }, free.map((st) => h("option", { value: st.id, text: st.name }))), due = h("input", { type: "date", id: "due_" + t.id });
+        return h("div", { class: "card" }, h("div", { class: "card-h" }, h("h2", { text: t.title }), h("a", { class: "btn sm", href: `/test?id=${encodeURIComponent(t.id)}&preview=1`, text: t.mode === "sheet" ? "See answer key" : "Preview" })),
+          h("div", { class: "card-b", style: "display:grid;gap:14px" }, h("p", { class: "small muted", text: `${t.count} questions · ${t.minutes} minutes. ${t.about}` }),
+            free.length ? h("div", { class: "row", style: "gap:10px;align-items:flex-end" }, field("Student", who), field("Due (optional)", due), h("button", { type: "button", class: "btn primary", text: "Assign", onclick: () => safe(op({ op: "assignTest", id: who.value, testId: t.id, due: due.value })).then(() => { render(); toast("Assigned"); }) })) : null),
+          has.length ? h("div", { class: "list" }, has.map(({ st, a }) => h("div", { class: "srow", style: "grid-template-columns:minmax(0,1fr) auto" }, h("div", { class: "row", style: "gap:10px" }, h("a", { href: "#student/" + st.id, style: "font-weight:700", text: st.name }), testState(a)), h("div", { class: "ctl" }, testActions(st, a))))) : null);
+      }));
+  }
+  function studentTestsCard(st) {
+    const list = st.tests || []; if (!list.length) return null;
+    return h("div", { class: "card" }, h("div", { class: "card-h" }, h("h3", { text: "Practice tests" }), h("a", { class: "small", href: "#tests", text: "Reserve" })),
+      h("div", { class: "list" }, list.map((t) => h("div", { class: "srow", style: "grid-template-columns:minmax(0,1fr)" }, h("div", { style: "display:grid;gap:8px;justify-items:start" }, h("div", { style: "font-weight:700", text: t.title }), testState(t), h("div", { class: "row", style: "gap:6px" }, testActions(st, t)))))));
+  }
+
   /* ---------- routing ---------- */
   function render() {
     const parts = (location.hash.slice(1) || "home").split("/");
@@ -431,6 +458,7 @@
     if (!S.loaded) return;
     if (parts[0] === "student") renderStudent(parts[1], parts[2]);
     else if (parts[0] === "session") { renderSession(parts[1], decodeURIComponent(parts.slice(2).join("/").replace(/#hw$/, ""))); scrollToHw(); }
+    else if (parts[0] === "tests") renderTests();
     else renderHome();
   }
   let lastHash = location.hash, reverting = false;
@@ -441,6 +469,7 @@
     render(); window.scrollTo(0, 0);
     if (Date.now() - (S.at || 0) > 20000) { try { await load(false); if (!hasUnsaved() && !$("#modalRoot").childElementCount && !document.activeElement?.matches("input,textarea,select")) render(); } catch {} }
   });
+  $("#navTests").onclick = () => (location.hash = "tests");
   $("#navHome").onclick = () => (location.hash = "home");
   $("#q").addEventListener("input", renderRoster);
   $("#logout").onclick = () => { if (hasUnsaved() && !confirm("You have unsaved changes. Log out anyway?")) return; clearUnsaved(); logout(); };
