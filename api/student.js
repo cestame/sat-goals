@@ -1,7 +1,7 @@
 // Everything a logged-in student can do. Their id comes only from the signed cookie.
 import { handler, readBody, ok, fail, requireStudent, loadStudent, loadAll, updateJSON, P, cleanProfile, cleanQuestion, cleanScore,
   calendarEvents, mergeSessions, applyImports, studentSafeSession, str, upgradeStudent, publicFile } from "./_lib/core.js";
-import { getTest, testMeta, questionsFor, newAttempt, isDone, mergeWork, resultFor, assignedTests } from "./_lib/tests.js";
+import { getTest, testMeta, newAttempt, openModule, closeModule, settle, statusOf, mergeWork, moduleView, resultFor, assignedTests } from "./_lib/tests.js";
 
 async function view(id) {
   let [all, cal] = await Promise.all([loadAll(true), calendarEvents(false)]);
@@ -16,22 +16,27 @@ async function view(id) {
     questions: [...s.questions, ...(t.questions || [])].sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : b.at - a.at)) };
 }
 
-/* Practice tests. The server keeps the clock; the key is sent only once the attempt is over. */
+/* Practice tests. The server keeps the clock and sends one module at a time; the key goes out only once the attempt is over. */
 async function testOp(res, id, b) {
   const t = getTest(str(b.testId, 60)), now = Date.now();
   const p = await loadStudent(id, true);
   if (!t || !p || !(p.tutor.tests || []).some((x) => x.testId === t.id)) return fail(res, 404, "That test isn't assigned to you.");
-  let a = (p.student.tests || {})[t.id];
-  const save = (fn) => updateJSON(P.student(id), null, (s) => { if (!s) return undefined; const next = fn((s.tests || {})[t.id]); return next ? { ...s, tests: { ...(s.tests || {}), [t.id]: next } } : undefined; });
-  const read = (s) => (s && s.tests || {})[t.id];
-  if (b.op === "testInfo" && !a) return ok(res, { test: testMeta(t), status: "new", name: p.student.name });
-  if (b.op === "testStart" && !a) a = read(await save((x) => x || newAttempt(t, now)));
-  if (!a) return fail(res, 400, "Start the test first.");
-  if ((b.op === "testSave" || b.op === "testSubmit") && !isDone(a, now))
-    a = read(await save((x) => (!x || isDone(x, now) ? undefined : { ...mergeWork(t, x, b), submittedAt: b.op === "testSubmit" ? Math.min(now, x.endsAt) : null }))) || a;
-  if (isDone(a, now)) return ok(res, { status: "done", name: p.student.name, ...resultFor(t, a) });
-  if (b.op === "testSave") return ok(res, { status: "going", now, endsAt: a.endsAt });
-  return ok(res, { status: "going", name: p.student.name, test: testMeta(t), questions: questionsFor(t, false), attempt: a, now });
+  const stored = (p.student.tests || {})[t.id];
+  let a = settle(t, stored, now);
+  const save = async (fn) => {
+    const s = await updateJSON(P.student(id), null, (s) => { if (!s) return undefined; const cur = settle(t, (s.tests || {})[t.id], now), next = fn(cur); return next && next !== (s.tests || {})[t.id] ? { ...s, tests: { ...(s.tests || {}), [t.id]: next } } : undefined; });
+    a = settle(t, (s && s.tests || {})[t.id], now);
+  };
+  if (b.op === "testStart") await save((x) => (x ? openModule(t, x, now) : newAttempt(t, now)));
+  else if (a && (b.op === "testSave" || b.op === "testSubmit") && a.endsAt && !a.submittedAt && Number(b.mod) === (a.mod || 0))
+    await save((x) => { if (!x || x.submittedAt || !x.endsAt || (x.mod || 0) !== Number(b.mod)) return x; const m = mergeWork(t, x, b); return b.op === "testSubmit" ? closeModule(t, m, now) : m; });
+  else if (a && a !== stored) await save((x) => x);
+  const status = statusOf(a), name = p.student.name;
+  if (status === "new") return ok(res, { status, name, test: testMeta(t) });
+  if (status === "between") return ok(res, { status, name, test: testMeta(t), mod: a.mod });
+  if (status === "done") return ok(res, { status, name, ...resultFor(t, a) });
+  if (b.op === "testSave" && Number(b.mod) === (a.mod || 0)) return ok(res, { status, now, endsAt: a.endsAt });
+  return ok(res, { status, name, now, ...moduleView(t, a) });
 }
 
 export default handler(async (req, res) => {

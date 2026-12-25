@@ -23,9 +23,9 @@
       h("span", { class: "sub", text: (rel ? rel + " · " : "") + sessionSub(s) }));
   }
   function testRow(t) {
-    const st = t.status === "done" ? h("span", { class: "badge good", text: `${t.score} of ${t.count} correct` }) : t.status === "going" ? h("span", { class: "badge accent", text: "In progress" }) : dueBadge(t.due, false);
-    return h("div", { class: "srow", style: "grid-template-columns:minmax(0,1fr) auto" }, h("div", { style: "min-width:0;display:grid;gap:5px;justify-items:start" }, h("div", { style: "font-weight:700", text: t.title }), h("div", { class: "small muted", text: `${t.count} questions · ${t.minutes} minutes, timed` }), st),
-      h("a", { class: "btn sm" + (t.status === "done" ? "" : " primary"), href: "/test?id=" + encodeURIComponent(t.id), text: t.status === "done" ? "See results" : t.status === "going" ? "Continue" : "Open test" }));
+    const st = t.status === "done" ? h("span", { class: "badge good", text: `${t.score} of ${t.count} correct` }) : t.status === "going" || t.status === "between" ? h("span", { class: "badge accent", text: "In progress" }) : dueBadge(t.due, false);
+    return h("div", { class: "srow", style: "grid-template-columns:minmax(0,1fr) auto" }, h("div", { style: "min-width:0;display:grid;gap:5px;justify-items:start" }, h("div", { style: "font-weight:700", text: t.title }), h("div", { class: "small muted", text: `${t.mods.length > 1 ? t.mods.length + " modules · " : ""}${t.count} questions · ${t.minutes} minutes, timed` }), st),
+      h("a", { class: "btn sm" + (t.status === "done" ? "" : " primary"), href: "/test?id=" + encodeURIComponent(t.id), text: t.status === "done" ? "See results" : t.status !== "new" ? "Continue" : "Open test" }));
   }
   function renderTests() {
     const list = me.tests || [], open = list.filter((t) => t.status !== "done"), done = list.filter((t) => t.status === "done");

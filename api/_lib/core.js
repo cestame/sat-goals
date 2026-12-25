@@ -316,7 +316,8 @@ export async function applyImports(all, events) {
     if (it.assignTest) {   // assign a practice test from the reserve, once
       if (!getTest(it.assignTest.testId)) continue;
       const rec = { testId: it.assignTest.testId, due: date(it.assignTest.due) || "", at: now() };
-      await updateJSON(P.tutor(pid), null, (t) => (t ? (t.tests || []).some((x) => x.testId === rec.testId) ? undefined : { ...t, tests: [...(t.tests || []), rec] } : undefined));
+      const taken = ((await readJSON(P.student(pid))).data?.tests) || {}, swap = it.assignTest.replaces;   // never drop a test that has been started
+      await updateJSON(P.tutor(pid), null, (t) => { if (!t) return undefined; const kept = (t.tests || []).filter((x) => x.testId !== swap || taken[swap]); return { ...t, tests: kept.some((x) => x.testId === rec.testId) ? kept : [...kept, rec] }; });
       applied.push(it.key); continue;
     }
     if (it.link) {   // a shared link, added once (skipped if that URL is already there)

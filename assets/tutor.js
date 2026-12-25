@@ -223,13 +223,14 @@
       h("div", { class: "stack" },
         h("div", { class: "card" }, h("div", { class: "card-h" }, h("h3", { text: "Upcoming sessions" }), h("button", { type: "button", class: "btn sm", text: "Add session", onclick: () => openAddSession(st) })),
           h("div", { class: "list" }, upcoming.length ? upcoming.slice(0, 4).map((s) => sessionRow(st, s)) : [h("div", { class: "empty", text: `Nothing scheduled. Title an event “SAT - ${st.name}” on your Tutoring calendar, or add a session here.` })])),
+        studentTestsCard(st),
         homeworkCard(st.sessions || [], { isDone: (s) => st.hw && st.hw[s.id], href: (s) => `#session/${id}/${encodeURIComponent(s.id)}`, emptyText: "No homework assigned. Add it on a session page.", title: "Homework", files: st.files || [], studentId: id }),
         sug ? h("div", { class: "callout" }, h("strong", { text: "Suggested next skill: " }), `${sug.skill} (${CATEGORIES[sug.cat].name}), ${sug.right}/${sug.n} right so far.`) : null,
         h("div", { class: "card" }, h("div", { class: "card-h" }, h("h3", { text: "Previous sessions" }), h("a", { class: "small", href: `#student/${id}/sessions`, text: "All sessions" })),
           h("div", { class: "list" }, past.length ? past.slice(0, 5).map((s) => sessionRow(st, s)) : [h("div", { class: "empty", text: "No past sessions yet." })])),
         h("div", { class: "card" }, h("div", { class: "card-h" }, h("h3", { text: "Weakest skills" }), h("a", { class: "small", href: `#student/${id}/questions`, text: "Question log" })), h("div", { class: "card-b" }, skillBars(st.allQuestions, 6)))),
       h("div", { class: "stack" },
-        studentTestsCard(st), resourcesCard(st),
+        resourcesCard(st),
         goalsCard((p.goals || []).map((g) => ({ ...g })), (goals) => safe(op({ op: "profile", id, profile: { goals } })), { id: "tg_new", title: "Goals", badge: "Student can edit too", empty: "No goals yet." }),
         h("div", { class: "card" }, h("div", { class: "card-h" }, h("h3", { text: "Scores" }), h("button", { type: "button", class: "btn sm", text: "Add score", onclick: () => openScoreModal(async (score) => { await op({ op: "addScore", id, score }); render(); toast("Score added"); }) })),
           h("div", { class: "card-b" }, chart, scoreList(st.scores || [], { canDelete: () => true, onDelete: (s) => safe(op({ op: "deleteScore", id, scoreId: s.id })).then(render) }), SAT.domainBars(SAT.latestBreakdown(st.scores)))),
@@ -429,10 +430,11 @@
   function testActions(st, t) {
     const id = st.id, testId = t.id;
     return [t.status === "done" ? h("a", { class: "btn sm primary", href: `/test?id=${encodeURIComponent(testId)}&student=${encodeURIComponent(id)}`, text: "See results" }) : null,
+      h("a", { class: "btn sm" + (t.status === "done" ? "" : " primary"), href: `/test?id=${encodeURIComponent(testId)}&preview=1`, text: "Open test" }),
       t.status !== "new" ? h("button", { type: "button", class: "btn sm", text: "Allow retake", onclick: () => { if (confirm(`Clear ${st.name}'s attempt so the test can be taken again? The answers and score will be deleted.`)) safe(op({ op: "resetTest", id, testId })).then(() => { render(); toast("Ready to take again"); }); } }) : null,
       h("button", { type: "button", class: "btn sm ghost", text: "Unassign", onclick: () => { if (confirm(`Take this test off ${st.name}'s page?`)) safe(op({ op: "unassignTest", id, testId })).then(() => { render(); toast("Unassigned"); }); } })];
   }
-  const testState = (t) => (t.status === "done" ? h("span", { class: "badge good", text: `${t.score} of ${t.count} correct` }) : t.status === "going" ? h("span", { class: "badge accent", text: "In progress" }) : dueBadge(t.due, false));
+  const testState = (t) => (t.status === "done" ? h("span", { class: "badge good", text: `${t.score} of ${t.count} correct` }) : t.status === "going" || t.status === "between" ? h("span", { class: "badge accent", text: "In progress" }) : dueBadge(t.due, false));
   function renderTests() {
     view().replaceChildren(h("div", { class: "page-head" }, h("div", { class: "grow" }, h("h1", { text: "Practice tests" }), h("p", { class: "muted", text: "Your reserve. Students only see the tests you assign." }))),
       ...(S.reserve || []).map((t) => {
@@ -440,14 +442,14 @@
         const free = all().filter((st) => st.status !== "Done" && !has.some((x) => x.st.id === st.id)).sort((a, b) => a.name.localeCompare(b.name));
         const who = h("select", { id: "as_" + t.id }, free.map((st) => h("option", { value: st.id, text: st.name }))), due = h("input", { type: "date", id: "due_" + t.id });
         return h("div", { class: "card" }, h("div", { class: "card-h" }, h("h2", { text: t.title }), h("a", { class: "btn sm", href: `/test?id=${encodeURIComponent(t.id)}&preview=1`, text: t.mode === "sheet" ? "See answer key" : "Preview" })),
-          h("div", { class: "card-b", style: "display:grid;gap:14px" }, h("p", { class: "small muted", text: `${t.count} questions · ${t.minutes} minutes. ${t.about}` }),
+          h("div", { class: "card-b", style: "display:grid;gap:14px" }, h("p", { class: "small muted", text: `${t.mods.map((m) => `${m.title}: ${m.count} questions, ${m.minutes} minutes`).join(" · ")}. ${t.about}` }),
             free.length ? h("div", { class: "row", style: "gap:10px;align-items:flex-end" }, field("Student", who), field("Due (optional)", due), h("button", { type: "button", class: "btn primary", text: "Assign", onclick: () => safe(op({ op: "assignTest", id: who.value, testId: t.id, due: due.value })).then(() => { render(); toast("Assigned"); }) })) : null),
           has.length ? h("div", { class: "list" }, has.map(({ st, a }) => h("div", { class: "srow", style: "grid-template-columns:minmax(0,1fr) auto" }, h("div", { class: "row", style: "gap:10px" }, h("a", { href: "#student/" + st.id, style: "font-weight:700", text: st.name }), testState(a)), h("div", { class: "ctl" }, testActions(st, a))))) : null);
       }));
   }
   function studentTestsCard(st) {
     const list = st.tests || []; if (!list.length) return null;
-    return h("div", { class: "card" }, h("div", { class: "card-h" }, h("h3", { text: "Practice tests" }), h("a", { class: "small", href: "#tests", text: "Reserve" })),
+    return h("div", { class: "card" }, h("div", { class: "card-h" }, h("h3", { text: "Homework: practice test" }), h("a", { class: "small", href: "#tests", text: "Reserve" })),
       h("div", { class: "list" }, list.map((t) => h("div", { class: "srow", style: "grid-template-columns:minmax(0,1fr)" }, h("div", { style: "display:grid;gap:8px;justify-items:start" }, h("div", { style: "font-weight:700", text: t.title }), testState(t), h("div", { class: "row", style: "gap:6px" }, testActions(st, t)))))));
   }
 

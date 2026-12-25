@@ -2,7 +2,7 @@
 import { handler, readBody, ok, fail, requireTutor, ensureSeed, loadAll, loadStudent, readJSON, writeJSON, updateJSON, removePrefix,
   P, blankStudent, blankTutor, newId, str, norm, cleanProfile, cleanQuestion, cleanScore, cleanSessionPatch, cleanPlan, cleanLink,
   calendarEvents, mergeSessions, eventOwner, applyImports, ignoredNames, upgradeStudent, upgradeTutor, cleanFileRecord, publicFile, head, del } from "./_lib/core.js";
-import { getTest, testMeta, questionsFor, reserve, assignedTests, isDone, resultFor } from "./_lib/tests.js";
+import { getTest, testMeta, withKey, reserve, assignedTests, settle, resultFor } from "./_lib/tests.js";
 
 const STATUSES = ["New", "Active", "Paused", "Done"];
 const view = (p, events, people) => ({
@@ -53,7 +53,7 @@ export default handler(async (req, res) => {
     });
     return ok(res, { todos: d || (await readJSON(P.todos, { items: [], dismissed: [] })).data });
   }
-  if (b.op === "testPreview") { const t = getTest(str(b.testId, 60)); return t ? ok(res, { test: testMeta(t), questions: questionsFor(t, true) }) : fail(res, 404, "Test not found"); }
+  if (b.op === "testPreview") { const t = getTest(str(b.testId, 60)); return t ? ok(res, { test: testMeta(t), questions: withKey(t) }) : fail(res, 404, "Test not found"); }
   if (b.op === "addStudent") {
     const name = str(b.name, 80).trim(); if (!name) return fail(res, 400, "Add a name.");
     const nid = newId();
@@ -119,8 +119,8 @@ export default handler(async (req, res) => {
     case "unassignTest": await tutorUpdate((x) => { x.tests = (x.tests || []).filter((r) => r.testId !== str(b.testId, 60)); return x; }); return back(id);
     case "resetTest": await studentUpdate((s) => { const tests = { ...(s.tests || {}) }; delete tests[str(b.testId, 60)]; return { ...s, tests }; }); return back(id);
     case "testResult": {
-      const t = getTest(str(b.testId, 60)), s = (await readJSON(P.student(id))).data, a = t && (s.tests || {})[t.id];
-      return a && isDone(a, Date.now()) ? ok(res, { status: "done", name: s.name, ...resultFor(t, a) }) : fail(res, 404, "No finished attempt yet.");
+      const t = getTest(str(b.testId, 60)), s = (await readJSON(P.student(id))).data, a = t && settle(t, (s.tests || {})[t.id], Date.now());
+      return a && a.submittedAt ? ok(res, { status: "done", name: s.name, ...resultFor(t, a) }) : fail(res, 404, "No finished attempt yet.");
     }
     case "addLink": { const ln = cleanLink(b.link || {}); await tutorUpdate((t) => { t.links = [...(t.links || []), ln].slice(-200); return t; }); return back(id); }
     case "deleteLink": { const lid = str(b.linkId, 40); await tutorUpdate((t) => { t.links = (t.links || []).filter((x) => x.id !== lid); return t; }); return back(id); }
