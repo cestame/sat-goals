@@ -299,7 +299,7 @@ const isBlank = (v) => v == null || v === "" || (typeof v === "string" && !v.tri
 /** Applies each import once: fills empty fields on the student's session that day, or adds the session if it isn't on the calendar. */
 export async function applyImports(all, events) {
   const parse = (v) => { try { const x = JSON.parse(v || "[]"); return Array.isArray(x) ? x : []; } catch { return []; } };
-  const list = [...parse(process.env.SESSION_IMPORTS), ...parse(process.env.SESSION_IMPORTS_2)];
+  const list = Object.keys(process.env).filter((k) => /^SESSION_IMPORTS(_\d+)?$/.test(k)).sort().flatMap((k) => parse(process.env[k]));
   if (!list.length) return false;
   const { data } = await readJSON(P.imports, { keys: [] });
   const done = new Set((data && data.keys) || []);
@@ -330,6 +330,16 @@ export async function applyImports(all, events) {
         const steps = t && t.plan && t.plan.steps; if (!steps || !steps.some((x) => x.title === it.planStep.title)) return undefined;
         return { ...t, plan: { ...t.plan, steps: steps.map((x) => (x.title === it.planStep.title ? { ...x, focus: str(it.planStep.focus, 500) } : x)) } };
       });
+      applied.push(it.key); continue;
+    }
+    if (it.planEdit) {   // edit a course plan in place: change or tick steps found by title, and add past steps at the top; everything else stays
+      const { edit = [], add = [] } = it.planEdit;
+      await updateJSON(P.tutor(pid), null, (t) => {
+        if (!t || !t.plan || !Array.isArray(t.plan.steps)) return undefined;
+        const steps = t.plan.steps.map((x) => { const e = edit.find((y) => y.title === x.title); return e ? { ...x, title: e.newTitle || x.title, focus: e.focus != null ? e.focus : x.focus, done: e.done != null ? !!e.done : x.done } : x; });
+        return { ...t, plan: cleanPlan({ ...t.plan, steps: [...add.filter((a) => !steps.some((x) => x.title === a.title)), ...steps] }) };
+      });
+      if (it.testDate && /^\d{4}-\d{2}-\d{2}$/.test(it.testDate)) await updateJSON(P.student(pid), null, (s) => (s ? { ...s, profile: { ...(s.profile || {}), testDate: it.testDate } } : undefined));
       applied.push(it.key); continue;
     }
     if (it.plan || it.profile) {   // a course plan (replaces) and/or empty profile fields (test date, target)
@@ -496,7 +506,7 @@ export function cleanLink(l = {}) {
 }
 export function cleanPlan(p = {}) {
   return { summary: str(p.summary, 400),
-    steps: (Array.isArray(p.steps) ? p.steps : []).slice(0, 20).map((s) => ({ id: str(s.id, 40) || newId(), title: str(s.title, 140), focus: str(s.focus, 500), done: !!s.done })) };
+    steps: (Array.isArray(p.steps) ? p.steps : []).slice(0, 40).map((s) => ({ id: str(s.id, 40) || newId(), title: str(s.title, 140), focus: str(s.focus, 500), done: !!s.done })) };
 }
 
 export function handler(fn) {
