@@ -15,6 +15,9 @@ const view = (p, events, people) => ({
   tests: assignedTests(p.tutor, p.student, Date.now()),
 });
 
+/** The reserve, with the name of the PDF each on-screen test uses. */
+async function shelf() { const files = (await readJSON(P.testFiles, {})).data || {}; return reserve().map((t) => (t.mode === "pdf" ? { ...t, file: files[t.id] ? { name: files[t.id].name, at: files[t.id].at } : null } : t)); }
+
 export default handler(async (req, res) => {
   if (!requireTutor(req, res)) return;
   if (req.method === "GET") {
@@ -25,7 +28,7 @@ export default handler(async (req, res) => {
     const ignored = await ignoredNames();
     const unmatched = cal.events.filter((e) => e.prefixed && !eventOwner(e.name, all) && !ignored.includes(norm(e.name)) && e.end > Date.now() - 14 * 86400e3);
     const todos = (await readJSON(P.todos, { items: [], dismissed: [] })).data || { items: [], dismissed: [] };
-    return ok(res, { students: all.map((p) => view(p, cal.events, all)), unmatched, todos, reserve: reserve(),
+    return ok(res, { students: all.map((p) => view(p, cal.events, all)), unmatched, todos, reserve: await shelf(),
       calendar: { configured: cal.configured, at: cal.at || null, error: cal.error || null } });
   }
   if (req.method !== "POST") return fail(res, 405, "Use POST");
@@ -54,6 +57,19 @@ export default handler(async (req, res) => {
     return ok(res, { todos: d || (await readJSON(P.todos, { items: [], dismissed: [] })).data });
   }
   if (b.op === "testPreview") { const t = getTest(str(b.testId, 60)); return t ? ok(res, { test: testMeta(t), questions: withKey(t) }) : fail(res, 404, "Test not found"); }
+  if (b.op === "testFile" || b.op === "testFileRemove") {
+    const t = getTest(str(b.testId, 60)); if (t?.mode !== "pdf") return fail(res, 404, "Test not found");
+    let rec = null, old = null;
+    if (b.op === "testFile") {
+      const f = b.file || {}, pathname = str(f.pathname, 400);
+      if (!pathname.startsWith(`tests/${t.id}/`) || pathname.includes("..")) return fail(res, 400, "Bad file path");
+      const meta = await head(pathname).catch(() => null); if (!meta) return fail(res, 400, "The upload didn't finish. Try again.");
+      rec = { pathname, name: str(f.name, 200).trim() || "test.pdf", type: "application/pdf", size: meta.size || 0, at: Date.now() };
+    }
+    await updateJSON(P.testFiles, {}, (cur) => { const x = { ...(cur || {}) }; old = x[t.id] || null; if (rec) x[t.id] = rec; else delete x[t.id]; return x; });
+    if (old && old.pathname !== rec?.pathname) await del(old.pathname).catch(() => {});
+    return ok(res, { reserve: await shelf() });
+  }
   if (b.op === "addStudent") {
     const name = str(b.name, 80).trim(); if (!name) return fail(res, 400, "Add a name.");
     const nid = newId();
@@ -112,6 +128,7 @@ export default handler(async (req, res) => {
     }
     case "assignTest": {
       const t = getTest(str(b.testId, 60)); if (!t) return fail(res, 404, "Test not found");
+      if (t.mode === "pdf" && !((await readJSON(P.testFiles, {})).data || {})[t.id]) return fail(res, 400, "Add the PDF for this test first.");
       const due = /^\d{4}-\d{2}-\d{2}$/.test(b.due || "") ? b.due : "";
       await tutorUpdate((x) => { const cur = x.tests || []; x.tests = cur.some((r) => r.testId === t.id) ? cur.map((r) => (r.testId === t.id ? { ...r, due } : r)) : [...cur, { testId: t.id, due, at: Date.now() }]; return x; });
       return back(id);

@@ -435,6 +435,26 @@
       h("button", { type: "button", class: "btn sm ghost", text: "Unassign", onclick: () => { if (confirm(`Take this test off ${st.name}'s page?`)) safe(op({ op: "unassignTest", id, testId })).then(() => { render(); toast("Unassigned"); }); } })];
   }
   const testState = (t) => (t.status === "done" ? h("span", { class: "badge good", text: `${t.score} of ${t.count} correct` }) : t.status === "going" || t.status === "between" ? h("span", { class: "badge accent", text: "In progress" }) : dueBadge(t.due, false));
+  /** The tutor's own PDF for an on-screen test. Checked in the browser before it's uploaded. */
+  function testFileRow(t) {
+    const input = h("input", { type: "file", accept: ".pdf,application/pdf", hidden: true }), say = h("span", { class: "small muted", "aria-live": "polite", text: t.file ? `Questions: ${t.file.name}` : "Add the PDF of the test before you assign it." });
+    const btn = h("button", { type: "button", class: "btn sm" + (t.file ? "" : " primary"), text: t.file ? "Replace PDF" : "Add the test PDF", onclick: () => input.click() });
+    const done = (r) => { S.reserve = r.reserve; render(); };
+    input.addEventListener("change", async () => {
+      const f = input.files[0]; input.value = ""; if (!f) return;
+      btn.disabled = true; say.textContent = "Checking the file…";
+      try {
+        const lib = await import("/assets/vendor/pdf.min.js"); lib.GlobalWorkerOptions.workerSrc = "/assets/vendor/pdf.worker.min.js";
+        const doc = await lib.getDocument({ data: await f.arrayBuffer() }).promise.catch(() => { throw new Error("That file couldn’t be opened as a PDF."); });
+        const first = (await (await doc.getPage(1)).getTextContent()).items.map((x) => x.str).join(""), pages = doc.numPages; await doc.loadingTask.destroy();
+        if (pages !== t.pages || !/Prep Test 2/.test(first)) throw new Error(`That doesn’t look like the right file. This test needs the ${t.pages}-page PDF of the Prep Test 2 reading section (READING SECTION.pdf).`);
+        const up = await import("/assets/vendor/blob-client.js");
+        const r = await up.upload(`tests/${t.id}/test.pdf`, f, { access: "private", handleUploadUrl: "/api/upload", clientPayload: JSON.stringify({ testId: t.id }), contentType: "application/pdf", onUploadProgress: (p) => { say.textContent = `Uploading… ${Math.round(p.percentage)}%`; } });
+        done(await api("/api/tutor", { body: { op: "testFile", testId: t.id, file: { pathname: r.pathname, name: f.name } } })); toast("PDF added");
+      } catch (e) { btn.disabled = false; say.textContent = e.message || "The upload failed. Try again."; }
+    });
+    return h("div", { class: "row", style: "gap:10px;flex-wrap:wrap" }, btn, input, t.file ? h("button", { type: "button", class: "btn sm ghost", text: "Remove PDF", onclick: () => { if (confirm("Remove this PDF? Students can't take the test until you add it again.")) safe(api("/api/tutor", { body: { op: "testFileRemove", testId: t.id } })).then((r) => r && done(r)); } }) : null, say);
+  }
   function renderTests() {
     view().replaceChildren(h("div", { class: "page-head" }, h("div", { class: "grow" }, h("h1", { text: "Practice tests" }), h("p", { class: "muted", text: "Your reserve. Students only see the tests you assign." }))),
       ...(S.reserve || []).map((t) => {
@@ -443,7 +463,8 @@
         const who = h("select", { id: "as_" + t.id }, free.map((st) => h("option", { value: st.id, text: st.name }))), due = h("input", { type: "date", id: "due_" + t.id });
         return h("div", { class: "card" }, h("div", { class: "card-h" }, h("h2", { text: t.title }), h("a", { class: "btn sm", href: `/test?id=${encodeURIComponent(t.id)}&preview=1`, text: "Open test" })),
           h("div", { class: "card-b", style: "display:grid;gap:14px" }, h("p", { class: "small muted", text: `${t.mods.map((m) => `${m.title}: ${m.count} questions, ${m.minutes} minutes`).join(" · ")}. ${t.about}` }),
-            free.length ? h("div", { class: "row", style: "gap:10px;align-items:flex-end" }, field("Student", who), field("Due (optional)", due), h("button", { type: "button", class: "btn primary", text: "Assign", onclick: () => safe(op({ op: "assignTest", id: who.value, testId: t.id, due: due.value })).then(() => { render(); toast("Assigned"); }) })) : null),
+            t.mode === "pdf" ? testFileRow(t) : null,
+            free.length && (t.mode !== "pdf" || t.file) ? h("div", { class: "row", style: "gap:10px;align-items:flex-end" }, field("Student", who), field("Due (optional)", due), h("button", { type: "button", class: "btn primary", text: "Assign", onclick: () => safe(op({ op: "assignTest", id: who.value, testId: t.id, due: due.value })).then(() => { render(); toast("Assigned"); }) })) : null),
           has.length ? h("div", { class: "list" }, has.map(({ st, a }) => h("div", { class: "srow", style: "grid-template-columns:minmax(0,1fr) auto" }, h("div", { class: "row", style: "gap:10px" }, h("a", { href: "#student/" + st.id, style: "font-weight:700", text: st.name }), testState(a)), h("div", { class: "ctl" }, testActions(st, a))))) : null);
       }));
   }

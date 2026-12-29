@@ -1,3 +1,4 @@
+import { PREP2_AT, PREP2_PAGES } from "./prep2-pages.js";
 // Practice tests in the reserve. Server only: answer keys never reach a student before they finish.
 const W = "Which choice completes the text with the most logical and precise word or phrase?";
 const C = "Which choice completes the text so that it conforms to the conventions of Standard English?";
@@ -102,6 +103,7 @@ const PREP2_M1 = S([[WIC, "D"], [WIC, "B"], [TSP, "B"], [TSP, "A"], [CTC, "D"], 
   [FSS, "C"], [BOU, "C"], [FSS, "D"], [BOU, "A"], [FSS, "A"], [BOU, "B"], [BOU, "B"], [TRA, "C"], [TRA, "D"], [TRA, "D"], [TRA, "C"], [SYN, "D"], [SYN, "C"]]);
 const PREP2_M2 = S([[WIC, "C"], [WIC, "B"], [WIC, "C"], [WIC, "D"], [WIC, "A"], [WIC, "C"], [WIC, "A"], [WIC, "D"], [CID, "A"], [COE, "B"], [COE, "B"], [COE, "A"], [COE, "A"], [INF, "A"], [INF, "C"], [INF, "A"],
   [FSS, "C"], [BOU, "B"], [FSS, "A"], [BOU, "A"], [BOU, "D"], [BOU, "D"], [TRA, "A"], [TRA, "C"], [TRA, "D"], [SYN, "D"], [SYN, "B"]]);
+const placed = (rows, at) => rows.map((q, i) => ({ ...q, at: at[i] }));
 // parts = [[module title, minutes, questions]]. `old` tests stay openable where already assigned but leave the reserve.
 const make = ({ parts, ...t }) => { let from = 0; const mods = parts.map(([title, minutes, q]) => { const m = { title, minutes, from, count: q.length }; from += q.length; return m; }); return { ...t, mods, q: parts.flatMap((x) => x[2]) }; };
 const TESTS = [
@@ -109,11 +111,13 @@ const TESTS = [
     parts: [["Module 1", 32, full(RW_M1_A)], ["Module 2 (Hard)", 32, full(RW_HARD_A)]] },
   { id: "prep2-rw-sheet", title: "Prep Test 2: Reading and Writing", mode: "sheet", about: "Timed answer sheet for Module 1 and Module 2—Harder. The questions are in your own copy of the test: have it open before you start, then mark your answers here.",
     parts: [["Module 1", 32, PREP2_M1], ["Module 2—Harder", 32, PREP2_M2]] },
+  { id: "prep2-rw-pdf", title: "Prep Test 2 on screen: Reading and Writing", mode: "pdf", pages: PREP2_PAGES, about: "The questions from your tutor’s copy of Prep Test 2, one at a time: Module 1, then Module 2—Harder.",
+    parts: [["Module 1", 32, placed(PREP2_M1, PREP2_AT[0])], ["Module 2—Harder", 32, placed(PREP2_M2, PREP2_AT[1])]] },
   { id: "rw-hard-a", old: true, title: "Reading and Writing: Hard Module A", mode: "full", about: "Original questions in SAT style, at Module 2 (hard) level. Not official SAT questions.", parts: [["Hard module", 32, full(RW_HARD_A)]] },
   { id: "prep2-rw2-hard-sheet", old: true, title: "Prep Test 2: Reading and Writing, Module 2 (Harder)", mode: "sheet", about: "Timed answer sheet. The questions are in your own copy of the test.", parts: [["Module 2—Harder", 32, PREP2_M2]] },
 ].map(make);
 export const getTest = (id) => TESTS.find((t) => t.id === id) || null;
-export const testMeta = (t) => ({ id: t.id, title: t.title, mode: t.mode, mods: t.mods, minutes: t.mods.reduce((n, m) => n + m.minutes, 0), count: t.q.length, about: t.about });
+export const testMeta = (t) => ({ id: t.id, title: t.title, mode: t.mode, mods: t.mods, minutes: t.mods.reduce((n, m) => n + m.minutes, 0), count: t.q.length, about: t.about, pages: t.pages });
 export const reserve = () => TESTS.filter((t) => !t.old).map(testMeta);
 const GRACE = 60e3;   // a slow connection at the buzzer shouldn't lose answers
 const strip = ({ ans, why, cat, skill, ...q }) => q;

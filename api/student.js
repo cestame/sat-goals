@@ -1,5 +1,5 @@
 // Everything a logged-in student can do. Their id comes only from the signed cookie.
-import { handler, readBody, ok, fail, requireStudent, loadStudent, loadAll, updateJSON, P, cleanProfile, cleanQuestion, cleanScore,
+import { handler, readBody, ok, fail, requireStudent, loadStudent, loadAll, readJSON, updateJSON, P, cleanProfile, cleanQuestion, cleanScore,
   calendarEvents, mergeSessions, applyImports, studentSafeSession, str, upgradeStudent, publicFile } from "./_lib/core.js";
 import { getTest, testMeta, newAttempt, openModule, closeModule, settle, statusOf, mergeWork, moduleView, resultFor, assignedTests } from "./_lib/tests.js";
 
@@ -27,6 +27,7 @@ async function testOp(res, id, b) {
     const s = await updateJSON(P.student(id), null, (s) => { if (!s) return undefined; const cur = settle(t, (s.tests || {})[t.id], now), next = fn(cur); return next && next !== (s.tests || {})[t.id] ? { ...s, tests: { ...(s.tests || {}), [t.id]: next } } : undefined; });
     a = settle(t, (s && s.tests || {})[t.id], now);
   };
+  if (b.op === "testStart" && t.mode === "pdf" && !((await readJSON(P.testFiles, {})).data || {})[t.id]) return fail(res, 400, "The questions for this test aren't here yet. Ask your tutor to add them. Your clock hasn't started.");
   if (b.op === "testStart") await save((x) => (x ? openModule(t, x, now) : newAttempt(t, now)));
   else if (a && (b.op === "testSave" || b.op === "testSubmit") && a.endsAt && !a.submittedAt && Number(b.mod) === (a.mod || 0))
     await save((x) => { if (!x || x.submittedAt || !x.endsAt || (x.mod || 0) !== Number(b.mod)) return x; const m = mergeWork(t, x, b); return b.op === "testSubmit" ? closeModule(t, m, now) : m; });

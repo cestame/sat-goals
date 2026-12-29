@@ -1,5 +1,6 @@
 // Authorizes a direct browser upload into private storage. Tutor only.
 import { handleUpload } from "@vercel/blob/client";
+import { getTest } from "./_lib/tests.js";
 import { handler, readBody, ok, fail, requireTutor, readJSON, P, str } from "./_lib/core.js";
 
 export const ALLOWED_TYPES = [
@@ -21,6 +22,11 @@ export default handler(async (req, res) => {
       body, request: req,
       onBeforeGenerateToken: async (pathname, clientPayload) => {
         let p = {}; try { p = JSON.parse(clientPayload || "{}"); } catch {}
+        const testId = str(p.testId, 60);
+        if (testId) {
+          if (getTest(testId)?.mode !== "pdf" || !pathname.startsWith(`tests/${testId}/`) || pathname.includes("..")) throw new Error("Bad file path");
+          return { allowedContentTypes: ["application/pdf"], maximumSizeInBytes: MAX_BYTES, addRandomSuffix: true };
+        }
         const id = str(p.studentId, 40);
         if (!id || !(await readJSON(P.student(id))).data) throw new Error("Student not found");
         if (!pathname.startsWith(`students/${id}/files/`) || pathname.includes("..")) throw new Error("Bad file path");

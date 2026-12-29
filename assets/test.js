@@ -46,6 +46,34 @@
       b.notes ? h("ul", {}, b.notes.map((n) => h("li", { text: n }))) : null]));
   }
 
+  /* ---------- questions shown from the tutor's PDF ---------- */
+  const X0 = 68, X1 = 544;   // the printed column, in points
+  let lib = null, doc = null; const panes = new Map(), sheets = new Map();
+  const trim = (map, n) => { while (map.size > n) map.delete(map.keys().next().value); };   // keeps tablets from running out of memory
+  const viewer = () => (lib ||= import("/assets/vendor/pdf.min.js").then((m) => { m.GlobalWorkerOptions.workerSrc = "/assets/vendor/pdf.worker.min.js"; return m; }).catch((e) => { lib = null; throw e; }));
+  const openDoc = () => (doc ||= (async () => {
+    const [m, r] = await Promise.all([viewer(), fetch("/api/file?t=" + encodeURIComponent(testId), { credentials: "same-origin" })]);
+    if (!r.ok) throw new Error(r.status === 404 ? (TRY || student ? "Add the PDF for this test on your Practice tests page first." : "The questions aren’t here yet. Tell your tutor.") : "The questions didn’t load.");
+    return m.getDocument({ data: await r.arrayBuffer() }).promise;
+  })().catch((e) => { doc = null; throw e; }));
+  function sheet(n, scale) {
+    const key = n + "@" + scale; if (!sheets.has(key)) sheets.set(key, (async () => { const p = await (await openDoc()).getPage(n), v = p.getViewport({ scale }), c = document.createElement("canvas"); c.width = Math.ceil(v.width); c.height = Math.ceil(v.height); await p.render({ canvas: c, canvasContext: c.getContext("2d"), viewport: v }).promise; return c; })().catch((e) => { sheets.delete(key); throw e; }));
+    trim(sheets, 6); return sheets.get(key);
+  }
+  async function draw(box, q, k) {
+    const scale = Math.min(4, 760 / (X1 - X0) * Math.max(1.5, devicePixelRatio || 1));
+    try {
+      const cuts = await Promise.all(q.at.map(async ([n, a, b]) => { const s = await sheet(n, scale), c = document.createElement("canvas"); c.width = Math.round((X1 - X0) * scale); c.height = Math.round((b - a) * scale); c.getContext("2d").drawImage(s, Math.round(X0 * scale), Math.round(a * scale), c.width, c.height, 0, 0, c.width, c.height); c.setAttribute("role", "img"); c.setAttribute("aria-label", `Question ${numOf(k)}, shown as a picture of the test page`); return c; }));
+      box.replaceChildren(...cuts);
+      const next = D.questions[k + 1]; if (next?.at) next.at.forEach(([n]) => sheet(n, scale).catch(() => {}));
+    } catch (e) { box.replaceChildren(h("p", { class: "t-off", text: e.message || "The question didn’t load." }), h("button", { type: "button", class: "t-btn alt", text: "Try again", onclick: () => { box.replaceChildren(h("p", { text: "Loading…" })); draw(box, q, k); } })); }
+  }
+  function pdfPane(q, k) {
+    const key = D.status + ":" + (D.mod ?? "") + ":" + k; if (panes.has(key)) return panes.get(key);
+    const box = h("div", { class: "t-sheet" }, h("p", { text: "Loading…" })), pane = h("section", { class: "t-pane", tabindex: "0", "aria-label": "Question" }, box);
+    panes.set(key, pane); trim(panes, 8); draw(box, q, k); return pane;
+  }
+
   /* ---------- saving ---------- */
   function clockIn() { if (shownAt) A().secs[i] = (A().secs[i] || 0) + (Date.now() - shownAt) / 1000; shownAt = Date.now(); }
   const work = () => ({ answers: A().answers, flags: A().flags, secs: A().secs });
@@ -75,7 +103,7 @@
   function top() { const old = $(".t-top"); if (old) old.replaceWith(topBar()); paint2(); }
   function paint2() { const c = $("#clock b"); if (c) { c.textContent = hidden ? "⏱" : mmss(left()); $("#clock").classList.toggle("low", left() <= 300e3); } }
   const directions = () => modal("Directions", h("div", { style: "display:grid;gap:10px" },
-    h("p", { text: D.test.mode === "sheet" ? "Open your own copy of the test to this module. Read each question there and mark your answer here." : "Each question has one or more passages, which may include a table. Read each passage and question carefully, then choose the best answer based on the passage." }),
+    h("p", { text: D.test.mode === "pdf" ? "Each question is shown as it’s printed, with its answer choices. Read it, then mark A, B, C, or D beside it. Scroll down if you can’t see all four choices." : D.test.mode === "sheet" ? "Open your own copy of the test to this module. Read each question there and mark your answer here." : "Each question has one or more passages, which may include a table. Read each passage and question carefully, then choose the best answer based on the passage." }),
     h("p", { text: "Every question has one best answer. There’s no penalty for guessing, so answer all of them." })), () => true, "Close");
 
   function topBar(review) {
@@ -97,7 +125,7 @@
 
   /* ---------- question screen ---------- */
   function question(review) {
-    const q = D.questions[i], a = A()?.answers[i] || "", n = D.questions.length, full = D.test.mode === "full", key = review && (!look || showAns), of = D.mods ? modOf(i).count : n;
+    const q = D.questions[i], a = A()?.answers[i] || "", n = D.questions.length, full = D.test.mode === "full", pdf = D.test.mode === "pdf" && (!review || TRY || !!student), key = review && (!look || showAns), of = D.mods ? modOf(i).count : n;
     if (!review && !shownAt) shownAt = Date.now();
     const flagged = A()?.flags?.includes(i);
     const set = (v) => { A().answers[i] = A().answers[i] === v ? "" : v; if (out[i]) out[i].delete(v); soon(); question(); $(`[data-l="${v}"]`)?.focus(); };
@@ -115,19 +143,21 @@
         review ? h("span", { class: "small", text: [D.mods && D.mods.length > 1 ? heading() : "", q.skill, !look && secs ? `${mmss(secs * 1000)} spent` : "", flagged ? "Marked" : ""].filter(Boolean).join(" · ") })
           : h("button", { type: "button", class: "t-mark", "aria-pressed": String(!!flagged), onclick: () => { const f = A().flags; A().flags = flagged ? f.filter((x) => x !== i) : [...f, i]; soon(); question(); } }, flagSvg(), "Mark for Review"),
         review ? null : h("button", { type: "button", class: "t-elim", "aria-pressed": String(elimOn), "aria-label": "Cross out answer choices", title: "Cross out answer choices", text: "ABC", onclick: () => { elimOn = !elimOn; question(); } })),
-      full ? h("p", { class: "t-ask", text: q.ask }) : h("p", { class: "t-ask", text: review ? "Look back at this question in your copy of the test." : `Read question ${numOf(i)} of ${heading()} in your copy of the test.` }),
+      pdf ? h("p", { class: "t-ask", text: review ? "The question is on the other side." : "Read the question and its choices, then pick your answer here." }) : full ? h("p", { class: "t-ask", text: q.ask }) : h("p", { class: "t-ask", text: review ? "Look back at this question in your copy of the test." : `Read question ${numOf(i)} of ${heading()} in your copy of the test.` }),
       h("div", { role: "radiogroup", "aria-label": "Answer choices" }, rows),
       review && !look && !a ? h("p", { class: "t-off", text: "You left this one blank." }) : null,
       key && q.why ? h("div", { class: "t-why" }, h("b", { text: "Why " + q.ans + ": " }), q.why) : null);
     const last = i === n - 1;
     const popEl = pop ? h("div", { class: "t-pop", role: "dialog", "aria-label": "All questions" }, D.mods && D.mods.length > 1 ? null : h("h2", { text: heading() }), review ? null : h("div", { class: "t-key" }, h("span", { text: "Solid = answered" }), h("span", { text: "Dashed = not answered" }), h("span", { text: "Red flag = for review" })), grid((k) => go(k, review), review),
       h("div", { class: "t-mid", style: "margin-top:18px" }, h("button", { type: "button", class: "t-btn alt", text: review ? (look ? "All questions" : "Go to Results") : "Go to Review Page", onclick: () => { pop = false; review ? summary() : check(); } }))) : null;
+    const sheetPane = pdf ? pdfPane(q, i) : null, down = sheetPane?.isConnected ? sheetPane.scrollTop : 0;
     root.replaceChildren(h("div", { class: "t-app" }, topBar(review),
-      h("main", { class: "t-main" + (full ? "" : " one") }, full ? h("section", { class: "t-pane", "aria-label": "Passage" }, passage(q.passage)) : null, right),
+      h("main", { class: "t-main" + (full || pdf ? "" : " one") + (pdf ? " pdf" : "") }, pdf ? sheetPane : full ? h("section", { class: "t-pane", "aria-label": "Passage" }, passage(q.passage)) : null, right),
       h("footer", { class: "t-bot" }, h("span", { class: "t-who", text: D.name || "" }),
         h("button", { type: "button", class: "t-nav", "aria-expanded": String(pop), text: `Question ${numOf(i)} of ${of} ${pop ? "▾" : "▴"}`, onclick: () => { pop = !pop; question(review); } }),
         h("div", { class: "t-go" }, i ? h("button", { type: "button", class: "t-btn", text: "Back", onclick: () => go(i - 1, review) }) : null,
           h("button", { type: "button", class: "t-btn", text: last && review ? (look ? "Done" : "Results") : "Next", onclick: () => (last ? (review ? summary() : check()) : go(i + 1, review)) })), popEl)));
+    if (sheetPane) sheetPane.scrollTop = down;
     if (!review) { paint2(); status(); }
   }
 
@@ -169,7 +199,7 @@
   }
   function card(title, body, label) {
     const err = h("p", { class: "t-off", role: "alert" });
-    const btn = h("button", { type: "button", class: "t-btn", text: label, onclick: async () => { btn.disabled = true; try { begin(await call("testStart")); } catch (e) { err.textContent = e.message; btn.disabled = false; } } });
+    const btn = h("button", { type: "button", class: "t-btn", text: label, onclick: async () => { btn.disabled = true; try { if (D.test.mode === "pdf") await viewer().catch(() => { throw new Error("The test screen didn’t load. Check your internet connection and try again."); }); if (D.test.mode === "pdf" && TRY) await openDoc(); begin(await call("testStart")); } catch (e) { err.textContent = e.message; btn.disabled = false; } } });
     root.replaceChildren(h("main", { class: "t-page", style: "height:100%" }, h("div", { class: "t-check" }, h("h1", { text: title }), h("div", { class: "t-box" }, body), err, h("div", { class: "t-mid" }, h("a", { class: "t-btn alt", href: home, text: "Not now" }), TRY ? h("button", { type: "button", class: "t-btn alt", text: "See answers", onclick: () => { D = { status: "look", test: full.test, questions: full.questions, mods: full.test.mods }; look = true; showAns = true; i = 0; question(true); } }) : null, btn), TRY ? h("p", { class: "small", style: "text-align:center", text: "You’re previewing this as the tutor. It works like it does for a student, but nothing is saved." }) : null)));
   }
   function startScreen(r) {
