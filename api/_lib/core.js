@@ -338,7 +338,7 @@ export async function applyImports(all, events) {
       await updateJSON(P.tutor(pid), null, (t) => {
         if (!t || !t.plan || !Array.isArray(t.plan.steps)) return undefined;
         const steps = t.plan.steps.map((x) => { const e = edit.find((y) => y.title === x.title); return e ? { ...x, title: e.newTitle || x.title, focus: e.focus != null ? e.focus : x.focus, done: e.done != null ? !!e.done : x.done } : x; });
-        return { ...t, plan: cleanPlan({ ...t.plan, steps: [...add.filter((a) => !steps.some((x) => x.title === a.title)), ...steps] }) };
+        return { ...t, plan: cleanPlan({ ...t.plan, ...(it.planEdit.summary ? { summary: it.planEdit.summary } : {}), steps: [...add.filter((a) => !steps.some((x) => x.title === a.title)), ...steps] }) };
       });
       if (it.testDate && /^\d{4}-\d{2}-\d{2}$/.test(it.testDate)) await updateJSON(P.student(pid), null, (s) => (s ? { ...s, profile: { ...(s.profile || {}), testDate: it.testDate } } : undefined));
       applied.push(it.key); continue;
